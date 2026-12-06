@@ -1,0 +1,20 @@
+# Claude Code 2.1.330 on a PTY, started as SPEC 6.2 starts a leaf, recorded through libghostty-vt 1.0.1's callbacks on 2026-11-21.
+# At startup Claude asks whether auto mode should become the default. The user declines with Esc, then types /exit.
+foreground shell
+foreground shell
+report blocked
+ack
+foreground shell
+report idle
+ack
+foreground shell
+report working
+foreground shell
+report clear
+foreground shell
+report clear
+program-exit
+foreground shell
+prompt
+ack
+exit code 0

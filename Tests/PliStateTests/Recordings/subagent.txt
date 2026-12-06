@@ -1,0 +1,26 @@
+# Claude Code 2.1.330 on a PTY, started as SPEC 6.2 starts a leaf, recorded through libghostty-vt 1.0.1's callbacks on 2026-11-21.
+# A subagent runs and finishes inside one turn, then the user types /exit.
+foreground shell
+foreground shell
+report idle
+ack
+foreground shell
+report working
+foreground shell
+report working id=a9dc55a8d69235726
+foreground shell
+report clear id=a9dc55a8d69235726
+foreground shell
+report done
+ack
+foreground shell
+report working
+foreground shell
+report clear
+foreground shell
+report clear
+program-exit
+foreground shell
+prompt
+ack
+exit code 0

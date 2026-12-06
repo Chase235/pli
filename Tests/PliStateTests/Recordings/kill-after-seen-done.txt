@@ -1,0 +1,25 @@
+# Claude Code 2.1.330 on a PTY, started as SPEC 6.2 starts a leaf, recorded through libghostty-vt 1.0.1's callbacks on 2026-11-21.
+# A turn finishes and the user sees it, then Claude is killed with signal 9. The shell then runs a program that prints and rings the bell and never reports.
+foreground shell
+foreground shell
+report idle
+ack
+foreground shell
+report working
+foreground shell
+report done
+ack
+# the program in front was killed with signal 9
+program-exit
+foreground shell
+prompt
+ack
+foreground program
+foreground program
+bell
+foreground shell
+program-exit
+foreground shell
+prompt
+ack
+exit code 0

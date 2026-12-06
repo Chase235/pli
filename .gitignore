@@ -1,0 +1,42 @@
+.DS_Store
+
+build/
+build.noindex/
+*.noindex/
+DerivedData/
+.build/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+*.dSYM
+*.dSYM.zip
+*.xcarchive
+
+# libghostty is fetched and built by script at a pinned version, never committed.
+vendor/build/
+*.xcframework
+zig-out/
+.zig-cache/
+zig-cache/
+
+# Measurement traces stay local; the numbers go in docs.
+*.trace
+captures/out/
+
+.env
+.env.*
+*.p12
+*.p8
+*.cer
+*.pem
+*.mobileprovision
+*.provisionprofile
+sparkle_private_key*
+ExportOptions.plist
+
+.claude/settings.local.json
+.claude/worktrees/
+
+
+# Release images and feeds go to GitHub releases, never into the repository.
+dist/

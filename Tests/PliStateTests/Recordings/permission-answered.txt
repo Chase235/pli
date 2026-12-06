@@ -1,0 +1,27 @@
+# Claude Code 2.1.330 on a PTY, started as SPEC 6.2 starts a leaf, recorded through libghostty-vt 1.0.1's callbacks on 2026-11-21.
+# Claude asks to run a command, the user answers yes, the turn finishes, then the user types /exit.
+foreground shell
+foreground shell
+report idle
+ack
+foreground shell
+report working
+foreground shell
+report blocked kind=permission
+ack
+foreground shell
+report working
+foreground shell
+report done
+ack
+foreground shell
+report working
+foreground shell
+report clear
+foreground shell
+report clear
+program-exit
+foreground shell
+prompt
+ack
+exit code 0
