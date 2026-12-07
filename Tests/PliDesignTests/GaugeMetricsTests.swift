@@ -27,21 +27,27 @@ import Testing
         #expect(Gauge.diameter(cardWidth: 200) == 78)
     }
 
-    @Test func aWiderCardGrowsTheDialsUpToDouble() {
-        #expect(Gauge.diameter(cardWidth: 260) == 102, "the 14 inch display at full screen")
-        #expect(Gauge.diameter(cardWidth: 371) == 157, "a display 2560 points wide")
-        #expect(Gauge.diameter(cardWidth: 437) == 184, "and no larger than double")
-        #expect(Gauge.diameter(cardWidth: 600) == 184)
+    @Test func aWiderCardGrowsTheDialsJustShortOfTheirShare() {
+        #expect(Gauge.diameter(cardWidth: 260) == 95, "the 14 inch display at full screen")
+        #expect(Gauge.diameter(cardWidth: 371) == 148, "a display 2560 points wide")
+        #expect(Gauge.diameter(cardWidth: 437) == 172, "and no larger than 172")
+        #expect(Gauge.diameter(cardWidth: 600) == 172)
+    }
+
+    @Test func theResetLineClearsTheDialByAGapThatGrowsWithIt() {
+        #expect(Gauge.resetBaseline(92) == Gauge.cell(92) + 16 + 8)
+        #expect(Gauge.resetBaseline(172) == Gauge.cell(172) + 16 * Gauge.growth(172) + 8)
+        #expect(Gauge.updatedBaseline(172) == Gauge.resetBaseline(172) + 14, "the caption lines keep their size")
     }
 
     @Test func strokesAndTypeGrowWithTheDialAndNeverShrink() {
         #expect(Gauge.growth(92) == 1 && Gauge.growth(78) == 1)
-        #expect(Gauge.growth(184) == 2)
+        #expect(abs(Gauge.growth(172) - 172.0 / 92.0) < 1e-9)
     }
 
     @Test func theBandHoldsTheCellTheGapTheResetLineAndTheUpdatedLine() {
         #expect(Gauge.updatedBaseline(92) == Gauge.resetBaseline(92) + 14)
-        #expect(Gauge.band(92) == CGFloat(70 + 10 + 8 + 14 + 3))
+        #expect(Gauge.band(92) == CGFloat(70 + 16 + 8 + 14 + 3))
         #expect(Gauge.cell(46) == 35)
     }
 

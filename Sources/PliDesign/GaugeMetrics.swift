@@ -10,8 +10,10 @@ extension Metrics {
         /// Under this the numeral crowds the arc, so the band leaves the card rather than shrink further.
         public static let smallest: CGFloat = 64
         public static let cardAllowance: CGFloat = 44
-        /// The largest dial, double the drawn size, which a 32 inch display at full screen reaches.
-        public static let largest: CGFloat = 184
+        /// The largest dial, which a 32 inch display at full screen reaches.
+        public static let largest: CGFloat = 172
+        /// A grown dial takes this share of its half of the card, so it sits a little inside its room.
+        public static let grownShare: CGFloat = 0.94
         /// Between two grown dials, twice the narrow card's gutter, so the larger pair still reads as two.
         public static let grownGutter: CGFloat = 24
 
@@ -35,7 +37,8 @@ extension Metrics {
         public static let center: CGFloat = 46
         public static let cell: CGFloat = 70
         public static let labelRise: CGFloat = 13
-        public static let resetGap: CGFloat = 10
+        /// From the dial's cell to the reset line's cap, scaled with a grown dial so the caption never crowds the arc.
+        public static let resetGap: CGFloat = 16
         public static let resetCap: CGFloat = 8
         public static let resetDescent: CGFloat = 3
         /// Baseline to baseline from the reset line to the updated line under it, the usage card's detail line.
@@ -50,7 +53,7 @@ extension Metrics {
         public static let warnMargin: Double = 0.10
 
         public static func diameter(cardWidth: CGFloat) -> CGFloat {
-            let grown = ((cardWidth - 2 * Metrics.Sidebar.padding - grownGutter) / 2).rounded(.down)
+            let grown = ((cardWidth - 2 * Metrics.Sidebar.padding - grownGutter) / 2 * grownShare).rounded(.down)
             if grown > diameter { return min(largest, grown) }
             return max(0, min(diameter, ((cardWidth - cardAllowance) / 2).rounded(.down)))
         }
@@ -62,7 +65,7 @@ extension Metrics {
 
         public static func cell(_ diameter: CGFloat) -> CGFloat { cell * scale(diameter) }
 
-        public static func resetBaseline(_ diameter: CGFloat) -> CGFloat { cell(diameter) + resetGap + resetCap }
+        public static func resetBaseline(_ diameter: CGFloat) -> CGFloat { cell(diameter) + resetGap * growth(diameter) + resetCap }
 
         public static func updatedBaseline(_ diameter: CGFloat) -> CGFloat { resetBaseline(diameter) + lineGap }
 

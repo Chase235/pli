@@ -4,7 +4,7 @@ Branch `rooms`, on `session-reconnect` at 7958748. The owner's calls D1 to D8 of
 
 ## What changed
 
-pli holds two rooms in one window, Work and Personal, one to each Claude Code login. The sidebar's switch reads "Work | Personal", `Cmd-Shift-L` flips it, and the hidden room's segment carries its most urgent mark. Each room keeps its own canvas, list, folders and palette: Work shows Day and Personal shows Graphite. A frame belongs to the room it opened in for its life. A Work frame starts with `CLAUDE_CONFIG_DIR=~/.claude-work`, and an Personal frame starts with it removed. The hidden room's sessions keep running, their links stepped down to events. `Cmd-J` crosses rooms, and the gauges read the room on screen.
+pli holds two rooms in one window, Work and Personal, one to each Claude Code login. The sidebar's switch reads "Work | Personal", `Cmd-Shift-L` flips it, and the hidden room's segment carries its most urgent mark. Each room keeps its own canvas, list, folders and palette: Work shows Day and Personal shows Graphite. A frame belongs to the room it opened in for its life. A Work frame starts with `CLAUDE_CONFIG_DIR=~/.claude-work`, and a Personal frame starts with it removed. The hidden room's sessions keep running, their links stepped down to events. `Cmd-J` crosses rooms, and the gauges read the room on screen.
 
 `pli open <folder>` asks the running app, by a distributed notification, to open a frame in the shown room or bring forward the one open there. A path that is not a folder exits 66.
 

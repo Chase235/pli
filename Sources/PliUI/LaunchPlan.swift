@@ -20,7 +20,7 @@ enum LaunchPlan {
         var environment = base.filter { key, _ in
             !droppedNames.contains(key) && !droppedPrefixes.contains { key.hasPrefix($0) }
         }
-        // The room's login, fixed for the session's life. An Personal frame drops a folder pli itself was started with.
+        // The room's login, fixed for the session's life. A Personal frame drops a folder pli itself was started with.
         environment["CLAUDE_CONFIG_DIR"] = room.loginDirectory(home: home)
         if RuntimeDirectory.default(environment: environment) != runtime {
             environment["TMPDIR"] = runtime.temporaryDirectory
