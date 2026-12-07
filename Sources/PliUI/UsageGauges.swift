@@ -7,6 +7,13 @@ struct GaugeType {
     let numeral: NSFont
     let label: NSFont
     let kern: CGFloat
+
+    /// The same faces at `factor` times their size, for a grown dial.
+    func grown(_ factor: CGFloat) -> GaugeType {
+        guard factor != 1 else { return self }
+        func sized(_ font: NSFont) -> NSFont { NSFont(descriptor: font.fontDescriptor, size: font.pointSize * factor) ?? font }
+        return GaugeType(numeral: sized(numeral), label: sized(label), kern: kern * factor)
+    }
 }
 
 /// One dial of SPEC 11.12. The pace mark sits under the fill, so the fill reads first where they cross.
@@ -54,6 +61,8 @@ final class GaugeDial: QuietLayer {
     func draw(_ face: Face, diameter: CGFloat, tokens: AppearanceTokens, type: GaugeType, scale: CGFloat) {
         let gauge = Metrics.Gauge.self
         let size = gauge.scale(diameter)
+        let grow = gauge.growth(diameter)
+        let type = type.grown(grow)
         let center = CGPoint(x: diameter / 2, y: gauge.center * size)
         if ticksDiameter != diameter {
             ticksDiameter = diameter
@@ -62,12 +71,12 @@ final class GaugeDial: QuietLayer {
             limitTick.path = Self.ticks([gauge.limit], from: gauge.majorInner * size, to: gauge.tickOuter * size, center: center)
         }
         minor.isHidden = diameter < gauge.minorTicksFloor
-        stroke(minor, tokens[.textFaint], gauge.minorWeight, scale)
-        stroke(major, tokens[.textFaint], gauge.majorWeight, scale)
-        stroke(limitTick, tokens[.textDim], gauge.majorWeight, scale)
+        stroke(minor, tokens[.textFaint], gauge.minorWeight * grow, scale)
+        stroke(major, tokens[.textFaint], gauge.majorWeight * grow, scale)
+        stroke(limitTick, tokens[.textDim], gauge.majorWeight * grow, scale)
 
         label.set(title, font: type.label, color: tokens[.textFaint], kern: type.kern, alignment: .center, scale: scale)
-        label.place(x: 0, baseline: center.y - gauge.labelRise, width: diameter, font: type.label)
+        label.place(x: 0, baseline: center.y - gauge.labelRise * grow, width: diameter, font: type.label)
 
         guard case .value(let value) = face else {
             pace.isHidden = true
@@ -81,10 +90,10 @@ final class GaugeDial: QuietLayer {
         let ink = warns ? tokens[.limit] : tokens[.text]
         pace.isHidden = !gauge.showsPace(elapsed: value.elapsed)
         pace.path = Self.ticks([value.elapsed], from: gauge.paceInner * size, to: gauge.paceOuter * size, center: center)
-        stroke(pace, tokens[.textDim], gauge.paceWeight, scale)
+        stroke(pace, tokens[.textDim], gauge.paceWeight * grow, scale)
         fill.isHidden = value.used <= 0
         fill.path = Self.arc(to: value.used, radius: gauge.fillRadius * size, center: center)
-        stroke(fill, ink, gauge.fillWeight, scale)
+        stroke(fill, ink, gauge.fillWeight * grow, scale)
         numeral.isHidden = false
         numeral.set(Self.percent(value.used), font: type.numeral, color: ink, alignment: .center, scale: scale)
         numeral.place(x: 0, baseline: center.y + type.numeral.capHeight / 2, width: diameter, font: type.numeral)
@@ -144,7 +153,7 @@ final class UsageGauges: QuietLayer {
     /// The band's height in a card `width` across, or nil when two dials no longer fit beside each other.
     static func height(cardWidth width: CGFloat) -> CGFloat? {
         let diameter = Metrics.Gauge.diameter(cardWidth: width)
-        return diameter >= Metrics.Gauge.smallest ? Metrics.Gauge.band(diameter) : nil
+        return diameter >= Metrics.Gauge.smallest ? Metrics.Gauge.band(diameter).rounded(.up) : nil
     }
 
     func draw(

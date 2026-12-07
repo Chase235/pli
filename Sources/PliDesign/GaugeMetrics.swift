@@ -1,7 +1,7 @@
 import CoreGraphics
 
-/// The usage gauges above the wordmark plate (SPEC 11.12). Radii scale with the dial on a narrow card; stroke weights
-/// and type stay fixed, as the gauge report asks.
+/// The usage gauges above the wordmark plate (SPEC 11.12). On a narrow card the radii shrink and the strokes and type
+/// hold, as the gauge report asks. On a wide one the whole dial grows, strokes and type with it, up to double.
 extension Metrics {
     public enum Gauge {
         public static let diameter: CGFloat = 92
@@ -10,6 +10,10 @@ extension Metrics {
         /// Under this the numeral crowds the arc, so the band leaves the card rather than shrink further.
         public static let smallest: CGFloat = 64
         public static let cardAllowance: CGFloat = 44
+        /// The largest dial, double the drawn size, which a 32 inch display at full screen reaches.
+        public static let largest: CGFloat = 184
+        /// Between two grown dials, twice the narrow card's gutter, so the larger pair still reads as two.
+        public static let grownGutter: CGFloat = 24
 
         /// Degrees clockwise from 12 o'clock: zero at 8, the limit at 4.
         public static let start: CGFloat = -120
@@ -46,8 +50,13 @@ extension Metrics {
         public static let warnMargin: Double = 0.10
 
         public static func diameter(cardWidth: CGFloat) -> CGFloat {
-            max(0, min(diameter, ((cardWidth - cardAllowance) / 2).rounded(.down)))
+            let grown = ((cardWidth - 2 * Metrics.Sidebar.padding - grownGutter) / 2).rounded(.down)
+            if grown > diameter { return min(largest, grown) }
+            return max(0, min(diameter, ((cardWidth - cardAllowance) / 2).rounded(.down)))
         }
+
+        /// What strokes, type and the label's rise multiply by: the dial's own scale once it grows past the drawn size.
+        public static func growth(_ diameter: CGFloat) -> CGFloat { max(1, scale(diameter)) }
 
         public static func scale(_ diameter: CGFloat) -> CGFloat { diameter / Self.diameter }
 

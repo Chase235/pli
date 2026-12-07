@@ -239,3 +239,19 @@ import Testing
         #expect(view.gaugesRect == nil && view.gauges.isHidden)
     }
 }
+
+/// Grown dials (SPEC 11.12): at double size every stroke, numeral and label doubles, so the dial is the same object.
+@MainActor @Suite struct GaugeGrowthTests {
+    @Test func aDoubledDialDoublesItsStrokesAndType() {
+        let dial = GaugeDial(title: "Week")
+        let type = GaugeType(numeral: Fonts.gaugeNumeral, label: Fonts.label, kern: Fonts.labelKern)
+        let face = GaugeDial.Face.value(.init(used: 0.5, elapsed: 0.5))
+        dial.draw(face, diameter: 184, tokens: Appearance.graphite.tokens, type: type, scale: 2)
+        #expect(dial.fill.lineWidth == Metrics.Gauge.fillWeight * 2)
+        #expect(dial.major.lineWidth == Metrics.Gauge.majorWeight * 2)
+        #expect(dial.numeral.face?.pointSize == Fonts.gaugeNumeral.pointSize * 2)
+        #expect(dial.label.face?.pointSize == Fonts.label.pointSize * 2)
+        dial.draw(face, diameter: 92, tokens: Appearance.graphite.tokens, type: type, scale: 2)
+        #expect(dial.fill.lineWidth == Metrics.Gauge.fillWeight && dial.numeral.face?.pointSize == Fonts.gaugeNumeral.pointSize)
+    }
+}

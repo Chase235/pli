@@ -21,10 +21,22 @@ import Testing
     }
 
     @Test func aDialKeepsItsSizeUntilTheCardRunsShort() {
-        #expect(Gauge.diameter(cardWidth: 260) == 92)
-        #expect(Gauge.diameter(cardWidth: 247.5) == 92)
+        #expect(Gauge.diameter(cardWidth: 240) == 92)
+        #expect(Gauge.diameter(cardWidth: 228) == 92)
         #expect(Gauge.diameter(cardWidth: 216) == 86)
         #expect(Gauge.diameter(cardWidth: 200) == 78)
+    }
+
+    @Test func aWiderCardGrowsTheDialsUpToDouble() {
+        #expect(Gauge.diameter(cardWidth: 260) == 102, "the 14 inch display at full screen")
+        #expect(Gauge.diameter(cardWidth: 371) == 157, "a display 2560 points wide")
+        #expect(Gauge.diameter(cardWidth: 437) == 184, "and no larger than double")
+        #expect(Gauge.diameter(cardWidth: 600) == 184)
+    }
+
+    @Test func strokesAndTypeGrowWithTheDialAndNeverShrink() {
+        #expect(Gauge.growth(92) == 1 && Gauge.growth(78) == 1)
+        #expect(Gauge.growth(184) == 2)
     }
 
     @Test func theBandHoldsTheCellTheGapTheResetLineAndTheUpdatedLine() {
