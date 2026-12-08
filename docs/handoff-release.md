@@ -12,10 +12,13 @@ pli now ships the way Bedford does: a signed, notarized disk image on a GitHub r
 ## Cutting a release
 
 1. Change `CFBundleShortVersionString` to the new version and raise `CFBundleVersion`, a whole number, by one, in `Resources/Info.plist`, and commit that alone as "pli X.Y.Z". Edit the two strings in place; PlistBuddy reorders the whole file. Change `Release.version` in `Sources/PliProtocol/Release.swift` to the same version in that commit: it names the helper build and what pli reports to terminal programs, and a test holds it to the Info.plist.
-2. Write `dist/notes.md`, one `- ` line per change.
-3. Run `scripts/release.sh`. It stops before signing when `build-app.sh` holds no PostHog token (`usage_token`), so no release ships without its usage counts. It takes five to ten minutes, most of it Apple's. If the wait for Apple drops, it prints the submission's id; rerun with `PLI_NOTARY_ID=<id> scripts/release.sh` and it picks up the same image. Then run `scripts/public-copy.sh` and commit the public copy as "pli X.Y.Z".
-4. Push, then publish: `gh release create vX.Y.Z dist/pli.dmg dist/appcast.xml --title "pli X.Y.Z" --notes-file <notes>`. A full release, never a prerelease, since the feed and the download link both read `releases/latest`.
-5. On this Mac, `scripts/release.sh --install` swaps the notarized app into `~/Applications/pli.app`. Quit pli with plain Quit first; the sessions carry on in their helpers.
+2. Run `scripts/public-copy.sh`. It writes the public copy into `../pli-public`, leaving out what stays in this repository, and stops before writing anything if a private term would go out. It then builds the copy and runs its tests where it stands, and stages it only if both pass. Commit the copy there as "pli X.Y.Z".
+3. In the public copy, write `dist/notes.md`, one `- ` line per change.
+4. In the public copy, run `scripts/release.sh`. A signed release builds only in a clone of `Chase235/pli` with nothing uncommitted, so what ships is the commit people can read. It stops before signing when `build-app.sh` holds no PostHog token (`usage_token`), so no release ships without its usage counts, and when `PLI_SCAN_TERMS` names a file of words, it stops if any file in the app holds one. It takes five to ten minutes, most of it Apple's. If the wait for Apple drops, it prints the submission's id; rerun with `PLI_NOTARY_ID=<id> scripts/release.sh` and it picks up the same image.
+5. Push both repositories, then publish from the public copy: `gh release create vX.Y.Z dist/pli.dmg dist/appcast.xml --title "pli X.Y.Z" --notes-file <notes>`. A full release, never a prerelease, since the feed and the download link both read `releases/latest`.
+6. `scripts/release.sh --install` swaps the notarized app into `~/Applications/pli.app`. It never replaces an app with no update feed, which was built on a Mac rather than released; move that one aside first. Quit pli with plain Quit first; the sessions carry on in their helpers.
+
+A release build drops the debug map (`strip -S`). Through 0.5.1 the shipped binaries carried it, and its entries name the folders of the Mac that built them.
 
 The release notes on GitHub end, as Bedford's do, with: "pli checks for updates once a day. To check now, choose Check for Updates in the pli menu."
 

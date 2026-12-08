@@ -3,7 +3,7 @@ import PliProtocol
 @testable import PliUI
 import Testing
 
-@Suite struct LaunchPlanTests {
+@MainActor @Suite struct LaunchPlanTests {
     private let runtime = try! RuntimeDirectory(temporaryDirectory: "/var/folders/x/T/")
 
     @Test func aSessionStartsFromTheLoginEnvironmentAsTheAppFoundIt() {

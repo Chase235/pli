@@ -2,8 +2,8 @@ import AppKit
 import PliDesign
 import PliState
 
-/// The sidebar's place in the window (SPEC 11): a card in the layout's sidebar rect holding Favorites, the room switch
-/// and the shown room's frames, with the owner's wordmark on a plate at its foot where SPEC 11.4 sets it. The
+/// The sidebar's place in the window (SPEC 11): a card in the layout's sidebar rect holding the room switch and the
+/// shown room's frames, with the owner's wordmark on a plate at its foot where SPEC 11.4 sets it. The
 /// plate is the card's own foot, in the opposite palette, and the wordmark sits at its optical center at a fixed size.
 /// The list scrolls above the plate and stops short of it. The whole plate is a button that opens settings (SPEC 11.5).
 ///
@@ -19,14 +19,25 @@ public final class SidebarView: NSView {
     let listLayer = SidebarLayer()
     /// The usage gauges above the plate (SPEC 11.12). They stay out of the card until the app hands in a state.
     let gauges = UsageGauges()
-    /// A click on the gauges opens the usage card (SPEC 11.14); hovering lays a row's hover band behind them.
+    /// A click on the gauges opens the usage card (SPEC 11.14); hovering steps the container's fill.
     let usageButton = UsageButton()
-    private let usageHover = QuietLayer()
     private(set) var usage: UsageMonitor.State?
-    private var usageReadAt: Date?
     var now: () -> Date = Date.init
     private(set) var controller: SidebarController?
+    /// The registry the sidebar's commands live in, for a navigator that runs one.
+    private(set) weak var commands: CommandRegistry?
+    /// How rooms show (SPEC 11.13). The switch unless the app gives another.
+    var navigator: RoomNavigator = SwitchNavigator() {
+        didSet {
+            if oldValue !== navigator { oldValue.detach() }
+            navigator.attach(to: self)
+            controller?.navigator = navigator
+            render()
+        }
+    }
     private var performObservation: Observation?
+    /// The room names the room keys were last titled with.
+    private var roomTitles: [String] = []
 
     /// The palette it draws in. NSView's own `appearance` is AppKit's.
     public var palette: Appearance = .graphite {
@@ -50,11 +61,9 @@ public final class SidebarView: NSView {
         usageButton.onHighlight = { [weak self] _ in self?.renderGauges() }
         wordmarkButton.onHighlight = { [weak self] on in self?.plate.isHighlighted = on }
         wordmarkButton.returnFocus = { [weak self] in self?.returnFocusToFrame() }
+        wordmarkButton.onActivate = { [weak self] in self?.navigator.plateActivated() }
         list.onTab = { [weak self] in self?.focusWordmark() }
         cardView.card.content.addSublayer(listLayer)
-        usageHover.cornerRadius = Metrics.Sidebar.rowRadius
-        usageHover.cornerCurve = .continuous
-        cardView.card.content.addSublayer(usageHover)
         cardView.card.content.addSublayer(gauges)
         gauges.isHidden = true
         usageButton.isHidden = true
@@ -83,7 +92,7 @@ public final class SidebarView: NSView {
     /// The plate, counted down from the sidebar's top.
     var plateRect: CGRect { WordmarkPlate.rect(in: bounds.size, scale: backingScale) }
 
-    /// The gauges' band, the clearance above the plate, or nil while they are out of the card.
+    /// The dials' band across the card, the plate's clearance above it, or nil while they are out of the card.
     var gaugesRect: CGRect? {
         guard usage != nil, let height = UsageGauges.height(cardWidth: bounds.width) else { return nil }
         return CGRect(x: 0, y: plateRect.minY - Metrics.Wordmark.clearance - height, width: bounds.width, height: height)
@@ -92,10 +101,9 @@ public final class SidebarView: NSView {
     private var footTop: CGFloat { gaugesRect?.minY ?? plateRect.minY }
 
     /// The app's usage reading. The first one brings the gauges into the card and moves the list's foot up.
-    func showUsage(_ state: UsageMonitor.State, readAt: Date? = nil) {
+    func showUsage(_ state: UsageMonitor.State) {
         let before = gaugesRect
         usage = state
-        usageReadAt = readAt
         if gaugesRect != before { needsLayout = true }
         renderGauges()
     }
@@ -104,19 +112,15 @@ public final class SidebarView: NSView {
         guard let rect = gaugesRect, let usage else {
             gauges.isHidden = true
             usageButton.isHidden = true
-            usageHover.isHidden = true
             return
         }
         gauges.isHidden = false
         gauges.frame = rect
-        let band = CGRect(x: Metrics.Sidebar.rowInset, y: rect.minY - Metrics.Sidebar.rowInset, width: bounds.width - 2 * Metrics.Sidebar.rowInset, height: rect.height + 2 * Metrics.Sidebar.rowInset)
         usageButton.isHidden = false
-        usageButton.frame = band
-        usageHover.frame = band
-        usageHover.backgroundColor = palette.tokens[.rowHover]
-        usageHover.isHidden = !usageButton.isHovered
-        let type = GaugeType(numeral: Fonts.gaugeNumeral, label: Fonts.label, kern: Fonts.labelKern)
-        gauges.draw(usage, readAt: usageReadAt, now: now(), width: rect.width, tokens: palette.tokens, type: type, scale: backingScale)
+        usageButton.frame = rect
+        gauges.draw(
+            usage, now: now(), width: rect.width, tokens: palette.opposite.tokens, dark: palette.opposite.isDark, hovered: usageButton.isHovered,
+            type: .standard, scale: backingScale)
     }
 
     /// A capture draws at its own scale, not the screen's.
@@ -127,7 +131,10 @@ public final class SidebarView: NSView {
     /// Connects the sidebar to the sessions it lists. `lifts` is the canvas, which a folder row lifts the frames of, and
     /// `commands` takes the sidebar's commands.
     func connect(host: any SidebarHost, lifts: (any LiftCoordinator)?, commands: CommandRegistry?) {
+        self.commands = commands
+        navigator.attach(to: self)
         let controller = SidebarController(host: host, lifts: lifts)
+        controller.navigator = navigator
         controller.palette = palette
         controller.scale = backingScale
         controller.onChange = { [weak self] in self?.render() }
@@ -139,13 +146,16 @@ public final class SidebarView: NSView {
         controller.resize(width: bounds.width, clip: listClip)
         if let commands {
             SidebarCommands.register(in: commands, sidebar: self)
-            // Whatever comes over the sidebar, or takes it away, puts a rename away without writing it. A command that
-            // changes the active frame writes it first, as a click on another row does.
-            performObservation = commands.observePerforms { [weak controller] id in
+            roomTitles = RoomCatalog.rooms.map { controller.host.roomName($0.room) }
+            // Whatever comes over the sidebar, or takes it away, puts a rename away without writing it and closes what
+            // the navigator has open. A command that changes the active frame writes a rename first, as a click on
+            // another row does.
+            performObservation = commands.observePerforms { [weak self, weak controller] id in
                 if Self.commitsRename.contains(id) {
                     controller?.commitOpenRename()
                 } else if Self.endsRename.contains(id) {
                     controller?.cancelRename()
+                    self?.navigator.dismiss()
                 }
             }
         }
@@ -154,9 +164,9 @@ public final class SidebarView: NSView {
     private static let commitsRename: Set<CommandID> =
         Set((1...9).map(CommandID.selectFrame)).union([.nextWaitingFrame, .previousFrame])
 
-    private static let endsRename: Set<CommandID> = [
+    private static let endsRename: Set<CommandID> = Set([
         .toggleSidebar, .switchSidebarView, .settings, .commandPalette, .quit, .quitAndEndSessions,
-    ]
+    ]).union((1...9).map(CommandID.selectRoom))
 
     public override func layout() {
         super.layout()
@@ -180,9 +190,14 @@ public final class SidebarView: NSView {
     private func render() {
         guard let controller else { return }
         listLayer.update(
-            layout: controller.layout, favorites: controller.favoriteRows, list: controller.listRows, drawing: controller.drawing,
-            clip: controller.clip, scroll: controller.scroll)
+            layout: controller.layout, list: controller.listRows, drawing: controller.drawing,
+            clip: controller.clip, scroll: controller.scroll, navigator: navigator)
         list.sync(controller)
+        let titles = RoomCatalog.rooms.map { controller.host.roomName($0.room) }
+        if let commands, titles != roomTitles {
+            roomTitles = titles
+            SidebarCommands.registerRooms(in: commands, sidebar: self)
+        }
     }
 
     // MARK: Focus

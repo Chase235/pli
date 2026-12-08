@@ -122,9 +122,6 @@ public struct Depth: Sendable, Hashable {
 
 extension Appearance {
     public var depth: Depth {
-        switch self {
-        case .graphite: .graphite
-        case .day: .day
-        }
+        definition.depth
     }
 }

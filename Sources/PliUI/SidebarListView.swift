@@ -26,7 +26,7 @@ final class SidebarListView: NSView, NSTextFieldDelegate {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        // A field that scrolls with its row leaves the list's area, and over it lie the favorites, the view switch and the plate.
+        // A field that scrolls with its row leaves the list's area, and over it lie the room navigator's header and the plate.
         clipsToBounds = true
         setAccessibilityRole(.list)
     }
@@ -67,7 +67,7 @@ final class SidebarListView: NSView, NSTextFieldDelegate {
         self.controller = controller
         let clip = controller.clip
         var live = Set<SidebarRowID>()
-        for row in controller.favoriteRows + controller.listRows {
+        for row in controller.listRows {
             guard let rect = controller.rect(of: row.id) else { continue }
             live.insert(row.id)
             let view = rowViews[row.id] ?? makeRowView(row.id)
@@ -78,7 +78,7 @@ final class SidebarListView: NSView, NSTextFieldDelegate {
             view.removeFromSuperview()
             rowViews[id] = nil
         }
-        setAccessibilityLabel("\(controller.choice.name) frames")
+        setAccessibilityLabel("\(RoomCatalog.name(of: controller.choice)) frames")
         positionEditor(controller)
     }
 
@@ -201,7 +201,7 @@ final class SidebarListView: NSView, NSTextFieldDelegate {
     static func editorFrame(_ renaming: SidebarRename, in controller: SidebarController) -> CGRect? {
         let sidebar = Metrics.Sidebar.self
         if case .room(let room) = renaming {
-            let segment = SidebarLayer.segment(room, in: controller.layout.switchFrame)
+            guard let segment = controller.navigator.renameFrame(for: room, in: controller.layout.headerFrame) else { return nil }
             let top = segment.minY - controller.scroll - controller.clip.minY
             return CGRect(x: segment.minX, y: top + (segment.height - sidebar.editorHeight) / 2, width: segment.width, height: sidebar.editorHeight)
         }

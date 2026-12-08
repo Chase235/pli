@@ -61,10 +61,33 @@ import Testing
 
     @Test func theSwitchCarriesTheHiddenRoomsMostUrgentMark() async throws {
         let (harness, _, work) = try rig(workAgent: .blocked(.question))
-        #expect(await eventually { harness.manager.sessionsModel.otherRoom == .ring })
+        #expect(await eventually { harness.manager.sessionsModel.waiting[.work] == .ring })
         harness.manager.setRoom(.work)
-        #expect(await eventually { harness.manager.sessionsModel.otherRoom != .ring }, "Personal's frames are idle")
+        #expect(await eventually { harness.manager.sessionsModel.waiting[.personal] != .ring }, "Personal's frames are idle")
         #expect(harness.manager.record(for: work.session)?.agent == .blocked(.question))
+    }
+
+    /// A frame counts while its session is starting, connecting or live. A saved frame with no helper, and one whose
+    /// helper ended, do not.
+    @Test func eachRoomCountsItsRunningSessions() async throws {
+        let harness = try Harness()
+        let a = try FakeHelper(runtime: harness.test.runtime, worktree: "/tmp", screen: "a$ ")
+        let b = try FakeHelper(runtime: harness.test.runtime, worktree: "/tmp", screen: "b$ ")
+        let c = try FakeHelper(runtime: harness.test.runtime, worktree: "/tmp", screen: "c$ ")
+        let saved = SessionID()
+        try harness.store.save(AppState(
+            room: .personal, canvas: [a.session, b.session, c.session, saved],
+            sessions: [
+                record(a.session, .personal), record(b.session, .personal, made: 2), record(c.session, .work, made: 3),
+                record(saved, .personal, made: 4),
+            ]))
+        harness.manager.start()
+        let model = harness.manager.sessionsModel
+        #expect(await eventually { model.running == [.personal: 2, .work: 1] }, "\(model.running)")
+        b.kill()
+        #expect(await eventually { model.running == [.personal: 1, .work: 1] }, "\(model.running)")
+        harness.manager.setRoom(.work)
+        #expect(model.running == [.personal: 1, .work: 1], "the count is the room's, whichever room shows")
     }
 
     @Test func bothRoomsAndTheRoomOnScreenSurviveARelaunch() throws {

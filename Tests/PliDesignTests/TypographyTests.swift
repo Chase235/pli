@@ -20,7 +20,7 @@ import PliDesign
         #expect(try face("A folder's count") == "SF Mono \(written(Typography.data)) pt")
         #expect(try face("Sidebar frame and folder names") == "SF Pro \(written(Typography.name)) pt")
         let tracking = Int((Typography.labelTracking * 100).rounded())
-        #expect(try face("The \"Favorites\" label") == "SF Pro \(written(Typography.label)) pt, \(tracking) percent tracking")
+        #expect(try face("A section label, in settings and the usage card") == "SF Pro \(written(Typography.label)) pt, \(tracking) percent tracking")
         #expect(try face("Empty states, settings titles, the palette header") == "New York \(written(Typography.display)) pt")
     }
 

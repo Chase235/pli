@@ -13,15 +13,16 @@ enum LaunchPlan {
     /// `runtime`, since a helper listens in the runtime folder of its own TMPDIR, and a launch with no locale at
     /// all gets a UTF-8 one, or wide text breaks. A `loginShell` replaces the inherited `SHELL`, so a frame starts the
     /// shell the account is set up with, however pli itself was launched.
-    static func environment(
+    @MainActor static func environment(
         base: [String: String], runtime: RuntimeDirectory, locale: String, loginShell: String? = nil, room: Room = .personal,
-        home: String = NSHomeDirectory()
+        home: String = NSHomeDirectory(), record: SessionRecord? = nil
     ) -> [String: String] {
         var environment = base.filter { key, _ in
             !droppedNames.contains(key) && !droppedPrefixes.contains { key.hasPrefix($0) }
         }
-        // The room's login, fixed for the session's life. A Personal frame drops a folder pli itself was started with.
-        environment["CLAUDE_CONFIG_DIR"] = room.loginDirectory(home: home)
+        // The room's login and anything else its spec sets, fixed for the session's life.
+        let launch = RoomLaunch(home: home, record: record, defaults: .standard)
+        for (key, value) in RoomCatalog.spec(room)?.environment(launch) ?? [:] { environment[key] = value }
         if RuntimeDirectory.default(environment: environment) != runtime {
             environment["TMPDIR"] = runtime.temporaryDirectory
         }

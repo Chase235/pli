@@ -33,13 +33,37 @@ Up to ten frames fit in the window. The smallest frames show no text, but their 
 
 Each session runs in its own background process, apart from the window. If pli quits, crashes or updates, the sessions do not stop. When you open pli again, every frame comes back where it was.
 
-## Two accounts
+## New frames
 
-pli has two rooms. A room is a separate set of frames in the same window, signed in to its own Claude Code account. One room is dark and the other is light, so you can tell them apart.
+Press Cmd-T for a new terminal frame, or Cmd-Shift-T for a new Claude Code frame. A list asks where to open it: in the active frame's folder, in one of your favorites, or in Other, which opens a folder picker. Type to filter the list, press a favorite's number to open it, or press Return.
 
-Press Cmd-Shift-L to switch rooms. Press Cmd-J to jump to the next session that waits for you, in either room. A session waits for you when it needs an answer, stops with an error, or finishes.
+Press Cmd-D in a frame to add its folder to your favorites, and press it again to take the folder off. In the list, Cmd-Backspace takes off the highlighted favorite.
 
-The rooms start as Work and Personal. Double-click either one on the switch, or run Rename Room from the command palette, to name it. Personal uses Claude Code's usual login, in `~/.claude`. Work uses a second Claude Code settings folder, `~/.claude-work`. To point Work at another folder, run `defaults write com.chasegobble.pli workLoginFolder <folder>` with pli quit, giving a folder under your home folder or a full path.
+## Rooms
+
+A room is a separate set of frames in the same window, signed in to its own Claude Code account. pli has two rooms, Work and Personal. One is dark and the other is light, so you can see which account a session runs on. Sessions in the room you are not looking at keep running.
+
+Each room keeps its own frames, folders, usage dials and login. Your favorites are shared, so Cmd-T offers the same folders in both rooms, and the frame opens on the login of the room on screen.
+
+### Set up your rooms
+
+1. Personal uses Claude Code's usual login, in `~/.claude`. Open a Claude Code frame there with Cmd-Shift-T, and if Claude Code asks you to log in, use your personal account.
+2. Press Cmd-Option-1 to show Work. Work uses a second Claude Code settings folder, `~/.claude-work`, so its login, settings and history stay apart from Personal's. Open a Claude Code frame and log in with your work account.
+3. To name a room, double-click it on the switch, or run Rename Room from the command palette. To point Work at another folder, run `defaults write com.chasegobble.pli workLoginFolder <folder>` with pli quit, giving a folder under your home folder or a full path.
+
+### Move between rooms
+
+Press Cmd-Option-1 to show Work and Cmd-Option-2 to show Personal, or Cmd-Shift-L to switch. When a session in the other room waits for you, the switch marks that room. Press Cmd-J to jump to the next session that waits, in either room. A session waits for you when it needs an answer, stops with an error, or finishes.
+
+### A way to work with rooms
+
+Give each account its own room, and decide which work belongs in which before you start. Work for a client or an employer goes in Work, on the plan that pays for it. Your own projects go in Personal.
+
+Choose the room first, then the folder. Press Cmd-Option and the room's number, then Cmd-T, and pick the repository. The frame opens on that room's login, so the session uses the right account and the right history.
+
+Pin the repositories you open every day with Cmd-D, so Cmd-T lists them in both rooms. Give each session its own worktree, and name each frame for its task.
+
+Before a long run, look at the room's dials. A dial's number turns red when your use runs ahead of the week.
 
 ## Usage dials
 

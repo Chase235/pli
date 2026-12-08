@@ -57,8 +57,6 @@ final class SidebarRowView: NSView {
     /// What a screen reader says: the frame's number, name, repository and state, or the folder's name and size.
     func describe(_ row: SidebarRow) {
         switch row.content {
-        case .favorite(let label):
-            setAccessibilityLabel("Favorite, \(label)")
         case .folder(let name, let count, let isOpen, _):
             setAccessibilityLabel("\(name), folder, \(count) \(count == 1 ? "frame" : "frames"), \(isOpen ? "expanded" : "collapsed")")
             setAccessibilitySubrole(.outlineRow)

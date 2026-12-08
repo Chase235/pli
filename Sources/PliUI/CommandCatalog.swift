@@ -22,8 +22,17 @@ public struct CommandSpec: Sendable {
 public enum CommandCatalog {
     private static let shifted: NSEvent.ModifierFlags = [.command, .shift]
 
-    /// Every action in SPEC 14, in menu order, with the palette's own entries.
-    public static let all: [CommandSpec] = [
+    /// Every action in SPEC 14, in menu order, with the palette's own entries, and a key for each room the build offers.
+    @MainActor public static var all: [CommandSpec] { shared + rooms }
+
+    /// Cmd-Option-1 and on, one per room in the switch's order, titled with the room's own name.
+    @MainActor public static var rooms: [CommandSpec] {
+        RoomCatalog.rooms.prefix(9).enumerated().map { index, room in
+            CommandSpec(.selectRoom(index + 1), room.name, KeyEquivalent("\(index + 1)", [.command, .option]), .rooms)
+        }
+    }
+
+    private static let shared: [CommandSpec] = [
         CommandSpec(.settings, "Settings…", KeyEquivalent(","), .settings),
         CommandSpec(.usage, "Show Usage", nil, .paletteOnly),
         CommandSpec(.quit, "Quit pli", KeyEquivalent("q"), .quit),
@@ -55,7 +64,7 @@ public enum CommandCatalog {
         CommandSpec(.actualFontSize, "Actual Text Size", KeyEquivalent("0"), .fontSize),
     ]
 
-    public static func spec(_ id: CommandID) -> CommandSpec? {
+    @MainActor public static func spec(_ id: CommandID) -> CommandSpec? {
         all.first { $0.id == id }
     }
 }

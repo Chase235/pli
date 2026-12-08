@@ -6,6 +6,10 @@ struct UsageReading: Sendable, Equatable {
         var used: Double
         var resetsAt: Date
         var length: TimeInterval = UsageReading.window
+        /// What the dial shows in place of the percentage, such as a dollar amount.
+        var numeral: String?
+        /// What the usage card shows in place of "N% used", such as an amount of a budget.
+        var caption: String?
 
         func elapsed(at now: Date) -> Double {
             min(max(1 - resetsAt.timeIntervalSince(now) / length, 0), 1)
@@ -30,6 +34,16 @@ struct UsageReading: Sendable, Equatable {
     var session: Window?
     var plan: String?
     var extra: Extra?
+    /// Whether the second window resets each day apart from the first, so the reset line names that reset by its time.
+    var resetsDaily = false
+    /// What the reading's total is made of, largest first, such as spend by model.
+    var breakdown: [Share] = []
+
+    struct Share: Sendable, Equatable {
+        var name: String
+        var value: String
+        var amount: Double
+    }
 
     var reset: Date? { week?.resetsAt ?? fable?.resetsAt }
 }

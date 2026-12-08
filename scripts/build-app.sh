@@ -73,6 +73,10 @@ rm -rf "$app/PlugIns"
 mkdir -p "$plug/MacOS"
 cp -f Resources/DockTile-Info.plist "$plug/Info.plist"
 cp -f "$bin/libPliDockTile.dylib" "$plug/MacOS/PliDockTile"
+# A release drops the debug map, which names the build Mac's folders. Function names stay for crash reports.
+if [ "${PLI_RELEASE:-}" = "1" ]; then
+  strip -S -no_code_signature_warning "$app/MacOS/pli" "$app/Helpers/pli-helper" "$app/Resources/bin/pli" "$plug/MacOS/PliDockTile"
+fi
 # The launch splash's image (SPEC 12.5). A larger file of the same aspect replaces it with no code change.
 cp -f Resources/splash.png "$app/Resources/splash.png"
 # The three choices of the settings window, which the running app puts in the Dock.

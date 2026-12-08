@@ -48,8 +48,21 @@ enum SidebarCommands {
             controller()?.toggleChoice()
         }
         add(.focusSidebar, "Focus Sidebar", KeyEquivalent("l"), .sidebar, enabled: shown) { weakSidebar?.focusList() }
+        registerRooms(in: registry, sidebar: sidebar)
         add(.pinWorktree, "Pin Worktree", KeyEquivalent("d"), .worktrees, enabled: { onFrames() && controller()?.pinSubject != nil }) {
             if let place = controller()?.pinSubject { controller()?.togglePin(place) }
+        }
+    }
+
+    /// Each room's key, titled with the room's name as the owner has it. Like Switch Room, it works with the sidebar
+    /// hidden. The sidebar registers them again when a name changes, and each takes its own place back.
+    static func registerRooms(in registry: CommandRegistry, sidebar: SidebarView) {
+        weak let weakSidebar = sidebar
+        for (spec, room) in zip(CommandCatalog.rooms, RoomCatalog.rooms.map(\.room)) {
+            let title = sidebar.controller?.host.roomName(room) ?? spec.title
+            registry.register(Command(
+                spec.id, title: title, shortcut: spec.shortcut, group: spec.group, isEnabled: { weakSidebar?.controller != nil }
+            ) { weakSidebar?.controller?.setChoice(room) })
         }
     }
 }

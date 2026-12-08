@@ -34,10 +34,7 @@ import PliDesign
 
     @Test(arguments: Appearance.allCases)
     func graphiteCastsBlackAndDayCastsItsOwnInk(_ appearance: Appearance) {
-        let ink = switch appearance {
-        case .graphite: SRGB(hex: 0x000000)
-        case .day: ColorTokens.day.text
-        }
+        let ink = appearance.isDark ? SRGB(hex: 0x000000) : appearance.colors.text
         for level in Elevation.allCases {
             #expect(appearance.depth[level].allSatisfy { $0.color == ink }, "\(level)")
         }

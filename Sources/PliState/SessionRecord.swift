@@ -15,6 +15,8 @@ public struct SessionRecord: Codable, Hashable, Sendable, Identifiable {
     public var agent: AgentState
     /// A record from before rooms reads as Personal, the login every earlier session ran on.
     public var room: Room
+    /// The fields this build does not define, kept so a save writes them back as they were read (SPEC 17).
+    public var extras: [String: JSONValue] = [:]
 
     public init(
         id: SessionID, kind: SessionKind, worktree: String, repository: String, name: String, created: Timestamp,
@@ -30,7 +32,7 @@ public struct SessionRecord: Codable, Hashable, Sendable, Identifiable {
         self.room = room
     }
 
-    private enum CodingKeys: String, CodingKey {
+    private enum CodingKeys: String, CodingKey, CaseIterable {
         case version
         case id
         case kind
@@ -56,6 +58,11 @@ public struct SessionRecord: Codable, Hashable, Sendable, Identifiable {
         created = try container.decode(Timestamp.self, forKey: .created)
         agent = (try? container.decode(AgentState.self, forKey: .agent)) ?? .idle
         room = (try? container.decodeIfPresent(Room.self, forKey: .room)) ?? .personal
+        let known = Set(CodingKeys.allCases.map(\.rawValue))
+        let any = try decoder.container(keyedBy: AnyKey.self)
+        for key in any.allKeys where !known.contains(key.stringValue) {
+            extras[key.stringValue] = try any.decode(JSONValue.self, forKey: key)
+        }
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -69,6 +76,8 @@ public struct SessionRecord: Codable, Hashable, Sendable, Identifiable {
         try container.encode(created, forKey: .created)
         try container.encode(agent, forKey: .agent)
         try container.encode(room, forKey: .room)
+        var any = encoder.container(keyedBy: AnyKey.self)
+        for (key, value) in extras { try any.encode(value, forKey: AnyKey(stringValue: key)) }
     }
 
     public func validate() throws(StateError) {

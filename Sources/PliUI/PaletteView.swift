@@ -22,6 +22,8 @@ final class PaletteRowsView: NSView {
     var selection = 0 { didSet { if selection != oldValue { needsDisplay = true } } }
     /// Whether the query has text, which sets the unmatched part of a title a step dimmer than its matches.
     var isFiltering = false
+    /// What the list says when it has no rows.
+    var emptyText = PaletteText.empty { didSet { if emptyText != oldValue { needsDisplay = true } } }
     var onChoose: ((Int) -> Void)?
 
     override var isFlipped: Bool { true }
@@ -30,7 +32,7 @@ final class PaletteRowsView: NSView {
         let tokens = palette.tokens
         guard !rows.isEmpty else {
             let line = NSAttributedString(
-                string: PaletteText.empty, attributes: [.font: Fonts.name, .foregroundColor: tokens.nsColor(.textDim)])
+                string: emptyText, attributes: [.font: Fonts.name, .foregroundColor: tokens.nsColor(.textDim)])
             line.draw(at: textOrigin(in: geometry.rowRect(0), height: line.size().height))
             return
         }
@@ -48,9 +50,9 @@ final class PaletteRowsView: NSView {
     private func draw(_ row: PaletteModel.Row, in rect: CGRect, selected: Bool, tokens: AppearanceTokens) {
         let inset = Metrics.CommandPalette.padding - Metrics.CommandPalette.listInset
         var textRect = rect.insetBy(dx: inset, dy: 0)
-        if let shortcut = row.entry.shortcut {
+        if let right = row.entry.shortcut?.written ?? row.entry.trailing {
             let written = NSAttributedString(
-                string: shortcut.written,
+                string: right,
                 attributes: [.font: Fonts.data, .foregroundColor: tokens.nsColor(selected ? .text : .textDim)])
             let size = written.size()
             written.draw(at: NSPoint(x: textRect.maxX - size.width, y: textOrigin(in: rect, height: size.height).y))
@@ -103,6 +105,8 @@ final class PaletteRowsView: NSView {
 @MainActor
 final class PaletteField: NSTextField {
     var palette: Appearance = .graphite { didSet { if palette != oldValue { restyle() } } }
+    /// The words the empty field shows.
+    var hint = PaletteText.hint { didSet { if hint != oldValue { restyle() } } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -124,7 +128,7 @@ final class PaletteField: NSTextField {
         let tokens = palette.tokens
         textColor = tokens.nsColor(.text)
         placeholderAttributedString = NSAttributedString(
-            string: PaletteText.hint, attributes: [.font: Fonts.paletteField, .foregroundColor: tokens.nsColor(.textDim)])
+            string: hint, attributes: [.font: Fonts.paletteField, .foregroundColor: tokens.nsColor(.textDim)])
         styleEditor()
     }
 
@@ -157,6 +161,10 @@ final class PaletteCardView: NSView, NSTextFieldDelegate {
     var palette: Appearance = .graphite { didSet { if palette != oldValue { restyle() } } }
     var onClose: (() -> Void)?
     var onRun: ((PaletteEntry) -> Void)?
+    /// Hears the field's text before the rows filter on it, and returns true when it acted on it instead.
+    var onQuery: ((String) -> Bool)?
+    /// Hears an editing command the card does not handle, and returns true when it acted on it.
+    var onCommand: ((Selector) -> Bool)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -228,6 +236,7 @@ final class PaletteCardView: NSView, NSTextFieldDelegate {
     // MARK: Field
 
     func controlTextDidChange(_ notification: Notification) {
+        if onQuery?(field.stringValue) == true { return }
         model?.query = field.stringValue
         reload()
     }
@@ -243,7 +252,7 @@ final class PaletteCardView: NSView, NSTextFieldDelegate {
         case #selector(NSResponder.cancelOperation(_:)):
             onClose?()
         default:
-            return false
+            return onCommand?(selector) ?? false
         }
         return true
     }

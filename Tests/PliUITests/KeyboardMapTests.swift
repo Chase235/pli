@@ -55,9 +55,9 @@ private enum SpecKeyboardMap {
         ).commands
     }
 
-    @Test func theSpecTableParsesToThirtyShortcuts() throws {
+    @Test func theSpecTableParsesToThirtyTwoShortcuts() throws {
         let keys = try SpecKeyboardMap.shortcuts()
-        #expect(keys.count == 30, "\(keys.map(\.written))")
+        #expect(keys.count == 32, "\(keys.map(\.written))")
         #expect(keys.contains(KeyEquivalent("P", [.command, .shift])))
         #expect(keys.contains(KeyEquivalent("s")))
         #expect(keys.contains(KeyEquivalent("L", [.command, .shift])), "Switch Room")
@@ -66,6 +66,7 @@ private enum SpecKeyboardMap {
         #expect(!keys.contains(KeyEquivalent("t", [.command, .option])))
         #expect(keys.contains(KeyEquivalent("-")) && keys.contains(KeyEquivalent("+")) && keys.contains(KeyEquivalent(",")))
         #expect((1...9).allSatisfy { keys.contains(KeyEquivalent("\($0)")) })
+        #expect(keys.contains(KeyEquivalent("1", [.command, .option])) && keys.contains(KeyEquivalent("2", [.command, .option])), "the rooms")
     }
 
     @Test func theRegistryCoversEveryRowOfTheKeyboardMap() throws {
@@ -102,7 +103,7 @@ private enum SpecKeyboardMap {
         for spec in CommandCatalog.all { registry.register(Command(spec) { ran.append(spec.id) }) }
         let menu = MainMenu.make(commands: registry)
         let items = menuItems(menu)
-        let pressed: Set<String> = ["Cmd-1", "Cmd-J", "Cmd-S", "Cmd-Shift-J", "Cmd-Shift-P", "Cmd-Shift-T", "Cmd-+"]
+        let pressed: Set<String> = ["Cmd-1", "Cmd-Option-2", "Cmd-J", "Cmd-S", "Cmd-Shift-J", "Cmd-Shift-P", "Cmd-Shift-T", "Cmd-+"]
         for key in try SpecKeyboardMap.shortcuts() {
             let spec = try #require(CommandCatalog.all.first { $0.shortcut == key || $0.aliases.contains(key) }, "\(key.written)")
             let item = try #require(

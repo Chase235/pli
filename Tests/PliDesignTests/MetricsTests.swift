@@ -19,7 +19,6 @@ import PliDesign
             "Each frame keeps \(written(Metrics.padding)) pt of padding on the left, right and bottom",
             "below a \(written(Metrics.strip)) pt label strip whose midline sits \(written(Metrics.strip / 2)) pt below",
             "The sidebar card keeps \(written(sidebar.padding)) pt of inner padding.",
-            "Favorites sit on a \(written(sidebar.favoritePitch)) pt pitch.",
             "Frame rows are \(written(sidebar.leafRow)) pt tall on a \(written(sidebar.leafRowPitch)) pt pitch",
             "folder rows are \(written(sidebar.folderRow)) pt with their frames indented \(written(sidebar.memberIndent)) pt.",
             "The room switch is \(written(toggle.height)) pt tall with an \(written(toggle.radius)) pt radius",

@@ -111,8 +111,11 @@ final class UsageCardLayer: QuietLayer {
         frame = CGRect(origin: .zero, size: geometry.size)
         for group in [usage, stats, models] { group.frame = bounds }
 
-        title.set(drawing.roomName ?? drawing.room.name, font: Fonts.display, color: tokens[.text], scale: scale)
+        title.set(drawing.roomName ?? RoomCatalog.name(of: drawing.room), font: Fonts.display, color: tokens[.text], scale: scale)
         title.place(x: geometry.title.minX, centerY: geometry.title.midY, width: geometry.title.width)
+        let card = UsageCardSpec.of(drawing.room)
+        // A card of one tab has nothing to switch between, so the tabs leave the title row.
+        tabs.isHidden = card.tabs.count < 2
         tabs.update(
             frame: geometry.tabs, titles: UsageTab.allCases.map(\.title), current: drawing.tab.rawValue, tokens: tokens, scale: scale)
         footNote.set(UsageCardText.foot(drawing, calendar: calendar, locale: locale), font: Fonts.data, color: tokens[.textFaint], scale: scale)
@@ -123,7 +126,7 @@ final class UsageCardLayer: QuietLayer {
         stats.isHidden = drawing.tab != .stats
         models.isHidden = drawing.tab != .models
         switch drawing.tab {
-        case .usage: drawUsage(drawing, tokens: tokens, locale: locale)
+        case .usage: drawUsage(drawing, card: card, tokens: tokens, locale: locale)
         case .stats: drawStats(drawing, tokens: tokens, calendar: calendar, locale: locale)
         case .models: drawModels(drawing, tokens: tokens)
         }
@@ -131,14 +134,16 @@ final class UsageCardLayer: QuietLayer {
     }
 
     @MainActor
-    private func drawUsage(_ drawing: UsageCardDrawing, tokens: AppearanceTokens, locale: Locale) {
-        for (index, (layer, limit)) in zip(limits, UsageCardText.limits(drawing.state, now: drawing.now, locale: locale)).enumerated() {
-            layer.update(limit, in: geometry.limit(index), tokens: tokens, scale: drawing.scale)
+    private func drawUsage(_ drawing: UsageCardDrawing, card: UsageCardSpec, tokens: AppearanceTokens, locale: Locale) {
+        let rows = UsageCardText.limits(drawing.state, now: drawing.now, locale: locale, rows: card.rows)
+        for (index, layer) in limits.enumerated() {
+            layer.isHidden = index >= rows.count
+            if index < rows.count { layer.update(rows[index], in: geometry.limit(index), tokens: tokens, scale: drawing.scale) }
         }
-        let extra = UsageCardText.extra(drawing.state, locale: locale)
+        let extra = card.breakdown == nil ? UsageCardText.extra(drawing.state, locale: locale) : UsageCardText.breakdown(drawing.state)
         for layer in [extraLabel, extraValue] { layer.isHidden = extra == nil }
         guard let extra else { return }
-        label(extraLabel, "Extra usage", in: geometry.extraLabel, tokens: tokens, scale: drawing.scale)
+        label(extraLabel, card.breakdown ?? "Extra usage", in: geometry.extraLabel, tokens: tokens, scale: drawing.scale)
         extraValue.set(extra, font: Fonts.name, color: tokens[extra == UsageCardText.missing ? .textFaint : .text], scale: drawing.scale)
         extraValue.place(x: geometry.extraValue.minX, centerY: geometry.extraValue.midY, width: geometry.extraValue.width)
     }

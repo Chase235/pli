@@ -220,7 +220,7 @@ final class SmokeRun {
         sessions = (0..<shown).map { _ in manager.openLeaf(.shell) }
         if count > shown {
             let home = manager.room
-            manager.setRoom(home.other)
+            manager.setRoom(RoomCatalog.next(after: home))
             sessions += (shown..<count).map { _ in manager.openLeaf(.shell) }
             manager.setRoom(home)
         }
@@ -385,7 +385,7 @@ final class SmokeRun {
         }
         var away: [Duration] = [], back: [Duration] = [], firstTick: [Duration] = []
         for _ in 0..<12 {
-            away.append(time("switchAway") { manager.setRoom(home.other) })
+            away.append(time("switchAway") { manager.setRoom(RoomCatalog.next(after: home)) })
             settle()
             back.append(time("switchBack") { manager.setRoom(home) })
             firstTick.append(time("firstDrawAfterReturn") { driver.refresh() })
@@ -396,9 +396,9 @@ final class SmokeRun {
             let sorted = values.dropFirst().sorted()
             return "first \(Self.milliseconds(values.first)), then median \(Self.milliseconds(sorted[sorted.count / 2])), longest \(Self.milliseconds(sorted.last))"
         }
-        note("rest in \(home.name) on the \(plan.display == .odyssey ? "Odyssey" : "14-inch") layout")
-        note("room switch to \(home.other.name), 12 round trips: \(range(away))")
-        note("room switch back to \(home.name), 12 round trips: \(range(back)); the first refresh after it: \(range(firstTick))")
+        note("rest in \(RoomCatalog.name(of: home)) on the \(plan.display == .odyssey ? "Odyssey" : "14-inch") layout")
+        note("room switch to \(RoomCatalog.name(of: RoomCatalog.next(after: home))), 12 round trips: \(range(away))")
+        note("room switch back to \(RoomCatalog.name(of: home)), 12 round trips: \(range(back)); the first refresh after it: \(range(firstTick))")
     }
 
     private func write(_ id: SessionID, _ driver: FrameDriver, as name: String) -> Bool {

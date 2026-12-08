@@ -85,13 +85,13 @@ import Testing
         let stage = SidebarCapture.stage(.otherRoomWaiting, appearance: .graphite, scale: 2, size: SidebarCapture.size)
         let controller = try #require(stage.view.controller)
         #expect(controller.choice == .personal)
-        let mark = try #require(stage.view.listLayer.roomMark)
+        let mark = try #require((stage.view.navigator as! SwitchNavigator).roomMarks[.work])
         #expect(!mark.isHidden && mark.mark == .ring)
-        let work = SidebarLayer.segment(.work, in: controller.layout.switchFrame)
+        let work = SwitchNavigator.segment(.work, in: controller.layout.switchFrame)
         #expect(abs(mark.position.x - (work.maxX - Metrics.ViewSwitch.markInset - Metrics.Mark.diameter / 2)) < 0.001)
         #expect(abs(mark.position.y - work.midY) < 0.001)
         let rest = SidebarCapture.stage(.frames, appearance: .graphite, scale: 2, size: SidebarCapture.size)
-        #expect(rest.view.listLayer.roomMark?.isHidden ?? true, "nothing waits in Work, so its segment holds only its name")
+        #expect((rest.view.navigator as! SwitchNavigator).roomMarks[.work]?.isHidden ?? true, "nothing waits in Work, so its segment holds only its name")
     }
 
     @Test(arguments: Appearance.allCases)

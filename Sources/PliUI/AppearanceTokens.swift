@@ -17,7 +17,7 @@ public final class AppearanceTokens: Sendable {
     private let nsColors: [ColorToken: NSColor]
     private let shadowColors: [SRGB: CGColor]
 
-    private init(_ appearance: Appearance) {
+    fileprivate init(_ appearance: Appearance) {
         self.appearance = appearance
         colors = appearance.colors
         depth = appearance.depth
@@ -50,10 +50,9 @@ public final class AppearanceTokens: Sendable {
     public static let day = AppearanceTokens(.day)
 
     public static func of(_ appearance: Appearance) -> AppearanceTokens {
-        switch appearance {
-        case .graphite: graphite
-        case .day: day
-        }
+        if appearance == .graphite { return graphite }
+        if appearance == .day { return day }
+        return AppearanceTokensCache.shared.tokens(appearance)
     }
 }
 
@@ -63,5 +62,21 @@ extension Appearance {
     /// Graphite for any dark appearance and Day for any light one, high contrast included.
     public init(_ appearance: NSAppearance) {
         self = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .graphite : .day
+    }
+}
+
+/// Tokens for registered palettes, made once each. Touched only under `lock`.
+final class AppearanceTokensCache: @unchecked Sendable {
+    static let shared = AppearanceTokensCache()
+    private let lock = NSLock()
+    private var made: [Appearance: AppearanceTokens] = [:]
+
+    func tokens(_ appearance: Appearance) -> AppearanceTokens {
+        lock.withLock {
+            if let tokens = made[appearance] { return tokens }
+            let tokens = AppearanceTokens(appearance)
+            made[appearance] = tokens
+            return tokens
+        }
     }
 }

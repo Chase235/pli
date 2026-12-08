@@ -153,9 +153,9 @@ import Testing
     @Test func theResetLineKeepsTheOwnersClock() throws {
         let date = Date(timeIntervalSince1970: 1_796_594_399)
         let york = try #require(TimeZone(identifier: "America/New_York"))
-        let twelve = UsageGauges.resetText(date, locale: Locale(identifier: "en_US"), timeZone: york)
+        let twelve = UsageCardText.resetText(date, locale: Locale(identifier: "en_US"), timeZone: york)
         #expect(twelve.hasPrefix("resets Sun 4:59") && twelve.hasSuffix("PM"))
-        #expect(UsageGauges.resetText(date, locale: Locale(identifier: "en_GB"), timeZone: york) == "resets Sun 16:59")
+        #expect(UsageCardText.resetText(date, locale: Locale(identifier: "en_GB"), timeZone: york) == "resets Sun 16:59")
     }
 
     @Test func eachStateDrawsItsFace() {
@@ -168,32 +168,49 @@ import Testing
         #expect(GaugeDial.percent(0.79) == "79%" && GaugeDial.percent(1.04) == "104%")
     }
 
-    @Test func aWarningDialTakesTheLimitColor() {
+    @Test func aWarningDialTakesTheLimitColorForItsReadingAndKeepsItsNeedle() {
         let gauges = UsageGauges()
-        let type = GaugeType(numeral: Fonts.gaugeNumeral, label: Fonts.label, kern: Fonts.labelKern)
-        let tokens = Appearance.graphite.tokens
-        gauges.draw(SidebarCapture.usageState(.ahead), now: SidebarCapture.usageNow, width: 260, tokens: tokens, type: type, scale: 2)
-        #expect(gauges.week.fill.strokeColor == tokens[.limit])
-        #expect(gauges.fable.fill.strokeColor == tokens[.text])
-        #expect(!gauges.week.pace.isHidden && !gauges.reset.isHidden)
-        gauges.draw(.none, now: SidebarCapture.usageNow, width: 260, tokens: tokens, type: type, scale: 2)
-        #expect(gauges.week.fill.isHidden && gauges.reset.isHidden && !gauges.week.numeral.isHidden)
+        let tokens = Appearance.day.tokens
+        gauges.draw(SidebarCapture.usageState(.ahead), now: SidebarCapture.usageNow, width: 260, tokens: tokens, type: .standard, scale: 2)
+        #expect(gauges.week.numeral.foregroundColor == tokens[.limit])
+        #expect(gauges.fable.numeral.foregroundColor == tokens[.text])
+        #expect(gauges.week.needle.fillColor == tokens[.text], "the needle keeps the plate's ink")
+        #expect(!gauges.week.pace.isHidden && !gauges.week.needle.isHidden)
+        gauges.draw(.none, now: SidebarCapture.usageNow, width: 260, tokens: tokens, type: .standard, scale: 2)
+        #expect(gauges.week.needle.isHidden && gauges.week.pace.isHidden && gauges.week.pin.isHidden)
+        #expect(gauges.week.numeral.string as? String == "No reading" && gauges.week.hub.fillColor == tokens[.textFaint])
     }
 
-    @Test func theUpdatedLineSitsUnderTheResetLineWhileThereIsAReading() {
-        let gauges = UsageGauges()
-        let type = GaugeType(numeral: Fonts.gaugeNumeral, label: Fonts.label, kern: Fonts.labelKern)
+    @Test func theScaleInksItsTicksAndPrintsTheLastFifthInTheLimitInk() {
+        let dial = GaugeDial(title: "Week")
+        let tokens = Appearance.day.tokens
+        dial.draw(.value(.init(used: 0.3, elapsed: 0.2)), diameter: 84, tokens: tokens, type: .standard, scale: 2)
+        #expect(dial.major.strokeColor == tokens[.text] && dial.minor.strokeColor == tokens[.textDim])
+        #expect(dial.limitMajor.strokeColor == tokens[.limit] && dial.limitMinor.strokeColor == tokens[.limit])
+        #expect(dial.band.strokeColor == tokens[.limit])
+        #expect(dial.face.fillColor == tokens[.surface] && dial.face.strokeColor == tokens[.hairlineActive])
+        #expect(dial.label.string is NSAttributedString, "the label is tracked")
+        #expect((dial.label.string as? NSAttributedString)?.string == "WEEK")
+    }
+
+    @Test func theNeedlePointsAtTheShareUsed() throws {
+        let dial = GaugeDial(title: "Week")
         let tokens = Appearance.graphite.tokens
+        dial.draw(.value(.init(used: 0.5, elapsed: 0.2)), diameter: 84, tokens: tokens, type: .standard, scale: 2)
+        let up = try #require(dial.needle.path?.boundingBox)
+        #expect(abs(up.midX - 42) < 0.01, "at half the needle stands straight up")
+        #expect(abs(up.minY - (42 - Metrics.Gauge.needleTip)) < 0.01 && abs(up.maxY - (42 + Metrics.Gauge.needleTail)) < 0.01)
+        dial.draw(.value(.init(used: 1.3, elapsed: 0.2)), diameter: 84, tokens: tokens, type: .standard, scale: 2)
+        let full = try #require(dial.needle.path?.boundingBox)
+        let stop = Metrics.Gauge.point(1, radius: Metrics.Gauge.needleTip, center: CGPoint(x: 42, y: 42))
+        #expect(abs(full.maxX - stop.x) < 0.5 && full.maxY > stop.y - 0.5, "past the limit it rests on the stop at 4")
+    }
+
+    @Test func theGaugesCarryNoResetOrUpdatedLine() {
+        let gauges = UsageGauges()
         let now = SidebarCapture.usageNow
-        let rest = SidebarCapture.usageState(.rest)
-        gauges.draw(rest, readAt: now.addingTimeInterval(-600), now: now, width: 260, tokens: tokens, type: type, scale: 2)
-        #expect(!gauges.updated.isHidden && !gauges.reset.isHidden)
-        #expect(gauges.updated.frame.minY - gauges.reset.frame.minY == Metrics.Gauge.lineGap)
-        #expect(gauges.updated.text?.hasPrefix("updated ") == true)
-        gauges.draw(rest, readAt: nil, now: now, width: 260, tokens: tokens, type: type, scale: 2)
-        #expect(gauges.updated.isHidden, "no time, no line")
-        gauges.draw(.none, readAt: now, now: now, width: 260, tokens: tokens, type: type, scale: 2)
-        #expect(gauges.updated.isHidden, "a login with no reading shows no time")
+        gauges.draw(SidebarCapture.usageState(.rest), now: now, width: 260, tokens: Appearance.day.tokens, type: .standard, scale: 2)
+        #expect(gauges.sublayers?.contains { $0 is TextLayer } == false, "the usage card shows both times")
     }
 
     @Test func theUpdatedTimeNamesItsDayOnlyOnAnEarlierDay() throws {
@@ -201,24 +218,45 @@ import Testing
         calendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
         let locale = Locale(identifier: "en_US")
         let read = Date(timeIntervalSince1970: 1_796_503_193)
-        #expect(UsageGauges.updatedText(read, now: read.addingTimeInterval(60), locale: locale, calendar: calendar) == "updated 3:39\u{202F}PM")
+        #expect(UsageCardText.updatedText(read, now: read.addingTimeInterval(60), locale: locale, calendar: calendar) == "updated 3:39\u{202F}PM")
         let tomorrow = read.addingTimeInterval(86_400)
-        #expect(UsageGauges.updatedText(read, now: tomorrow, locale: locale, calendar: calendar) == "updated Dec 5 3:39\u{202F}PM")
+        #expect(UsageCardText.updatedText(read, now: tomorrow, locale: locale, calendar: calendar) == "updated Dec 5 3:39\u{202F}PM")
     }
 
     @Test func aNarrowCardDropsTheMinorTicks() {
         let gauges = UsageGauges()
-        let type = GaugeType(numeral: Fonts.gaugeNumeral, label: Fonts.label, kern: Fonts.labelKern)
-        gauges.draw(.waiting, now: .now, width: 260, tokens: Appearance.day.tokens, type: type, scale: 2)
-        #expect(!gauges.week.minor.isHidden)
-        gauges.draw(.waiting, now: .now, width: 200, tokens: Appearance.day.tokens, type: type, scale: 2)
-        #expect(gauges.week.minor.isHidden)
-        #expect(gauges.fable.frame.maxX == 200 - Metrics.Sidebar.padding)
+        gauges.draw(.waiting, now: .now, width: 260, tokens: Appearance.day.tokens, type: .standard, scale: 2)
+        #expect(!gauges.week.minor.isHidden && !gauges.week.limitMinor.isHidden)
+        gauges.draw(.waiting, now: .now, width: 200, tokens: Appearance.day.tokens, type: .standard, scale: 2)
+        #expect(gauges.week.minor.isHidden && gauges.week.limitMinor.isHidden)
+    }
+
+    @Test func theDialsSitCenteredTwentyTwoPointsApart() {
+        let gauges = UsageGauges()
+        gauges.draw(.waiting, now: .now, width: 260, tokens: Appearance.day.tokens, type: .standard, scale: 2)
+        let pair = Metrics.Gauge.pairWidth(gauges.week.frame.width)
+        #expect(gauges.week.frame.minX == (260 - pair) / 2)
+        let gap = gauges.fable.frame.minX - gauges.week.frame.maxX
+        #expect(abs(gap - Metrics.Gauge.gap * Metrics.Gauge.growth(gauges.week.frame.width)) < 0.001, "the gap grows with a grown dial")
+        gauges.draw(.waiting, now: .now, width: 240, tokens: Appearance.day.tokens, type: .standard, scale: 2)
+        #expect(gauges.fable.frame.minX - gauges.week.frame.maxX == Metrics.Gauge.gap)
+        #expect(gauges.week.frame.minY == 0 && gauges.backgroundColor == nil, "no container behind them")
+    }
+
+    @Test func eachFaceSitsBehindItsRing() throws {
+        let dial = GaugeDial(title: "Week")
+        let face = GaugeDial.Face.value(.init(used: 0.5, elapsed: 0.5))
+        dial.draw(face, diameter: 84, tokens: Appearance.day.tokens, type: .standard, scale: 2)
+        #expect(dial.shade.shadowOpacity == 0.26 && dial.shade.shadowOffset.height == 2.5 && dial.shade.shadowRadius == 3.5)
+        #expect(dial.lift.shadowOpacity == 0.5 && dial.lift.shadowOffset.height == -1)
+        #expect(dial.depth.mask != nil, "the shade stays inside the face")
+        dial.draw(face, diameter: 84, tokens: Appearance.graphite.tokens, dark: true, type: .standard, scale: 2)
+        #expect(dial.shade.shadowOpacity == 0.6 && dial.lift.shadowOpacity == 0.06)
     }
 
     // MARK: The sidebar
 
-    @Test func theBandSitsAboveThePlateAndTheListStopsAboveIt() throws {
+    @Test func theDialsSitAboveThePlateAndTheListStopsAboveThem() throws {
         let view = PliUI.SidebarView(frame: NSRect(x: 0, y: 0, width: 260, height: 900))
         view.layoutSubtreeIfNeeded()
         let before = view.listArea
@@ -227,9 +265,30 @@ import Testing
         view.layoutSubtreeIfNeeded()
         let band = try #require(view.gaugesRect)
         #expect(band.maxY == view.plateRect.minY - Metrics.Wordmark.clearance)
+        #expect(band.height == Metrics.Gauge.diameter(cardWidth: 260))
         #expect(view.listArea.maxY == band.minY - Metrics.Wordmark.clearance)
         #expect(before.height - view.listArea.height == band.height + Metrics.Wordmark.clearance)
-        #expect(!view.gauges.isHidden && view.gauges.frame == band)
+        #expect(!view.gauges.isHidden && view.gauges.frame == band && view.usageButton.frame == band)
+    }
+
+    @Test func theDialsTakeThePlatesPalette() throws {
+        let view = PliUI.SidebarView(frame: NSRect(x: 0, y: 0, width: 260, height: 900))
+        view.palette = .day
+        view.showUsage(.waiting)
+        view.layoutSubtreeIfNeeded()
+        let plate = Appearance.day.opposite
+        let ink = { (layer: TextLayer) in
+            (layer.string as? NSAttributedString)?.attribute(NSAttributedString.Key(kCTForegroundColorAttributeName as String), at: 0, effectiveRange: nil)
+                .map { $0 as! CGColor }
+        }
+        #expect(view.gauges.week.face.fillColor == plate.tokens[.surface] && view.gauges.week.major.strokeColor == plate.tokens[.text])
+        #expect(view.gauges.week.shade.shadowOpacity == Float(Metrics.Gauge.faceDepth(dark: plate.isDark).shade.alpha))
+        #expect(ink(view.gauges.week.label) == plate.tokens[.textFaint])
+        view.usageButton.setHovered(true)
+        #expect(view.gauges.week.face.fillColor == plate.tokens[.rowHover], "under the pointer the faces step as a row does")
+        #expect(ink(view.gauges.week.label) == plate.tokens[.textDim], "faint text never sits on rowHover (15.1)")
+        view.usageButton.setHovered(false)
+        #expect(view.gauges.week.face.fillColor == plate.tokens[.surface] && ink(view.gauges.week.label) == plate.tokens[.textFaint])
     }
 
     @Test func aCardTooNarrowForTwoDialsLeavesThemOut() {
@@ -244,14 +303,101 @@ import Testing
 @MainActor @Suite struct GaugeGrowthTests {
     @Test func aDoubledDialDoublesItsStrokesAndType() {
         let dial = GaugeDial(title: "Week")
-        let type = GaugeType(numeral: Fonts.gaugeNumeral, label: Fonts.label, kern: Fonts.labelKern)
         let face = GaugeDial.Face.value(.init(used: 0.5, elapsed: 0.5))
-        dial.draw(face, diameter: 184, tokens: Appearance.graphite.tokens, type: type, scale: 2)
-        #expect(dial.fill.lineWidth == Metrics.Gauge.fillWeight * 2)
-        #expect(dial.major.lineWidth == Metrics.Gauge.majorWeight * 2)
+        dial.draw(face, diameter: 168, tokens: Appearance.graphite.tokens, type: .standard, scale: 2)
+        #expect(dial.major.lineWidth == Metrics.Gauge.majorWeight * 2 && dial.band.lineWidth == Metrics.Gauge.bandWeight * 2)
         #expect(dial.numeral.face?.pointSize == Fonts.gaugeNumeral.pointSize * 2)
-        #expect(dial.label.face?.pointSize == Fonts.label.pointSize * 2)
-        dial.draw(face, diameter: 92, tokens: Appearance.graphite.tokens, type: type, scale: 2)
-        #expect(dial.fill.lineWidth == Metrics.Gauge.fillWeight && dial.numeral.face?.pointSize == Fonts.gaugeNumeral.pointSize)
+        #expect(dial.label.face?.pointSize == Fonts.gaugeLabel.pointSize * 2)
+        dial.draw(face, diameter: 84, tokens: Appearance.graphite.tokens, type: .standard, scale: 2)
+        #expect(dial.major.lineWidth == Metrics.Gauge.majorWeight && dial.numeral.face?.pointSize == Fonts.gaugeNumeral.pointSize)
+    }
+}
+
+/// Dials a room defines (SPEC 11.12): their titles, a numeral in place of the percentage, and whether they ask again on
+/// a slow period.
+@MainActor @Suite struct RoomDialsTests {
+    @Test func theClaudeRoomsReadWeekAndFable() {
+        #expect(RoomSpec.work.dials.titles == ("Week", "Fable") as (String, String))
+        #expect(RoomSpec.personal.dials.period == .seconds(900))
+    }
+
+    @Test func aDialDrawsItsRoomsTitles() {
+        let gauges = UsageGauges()
+        gauges.titles = ("Month", "Today")
+        #expect(gauges.week.title == "Month" && gauges.fable.title == "Today")
+    }
+
+    @Test func aWindowsNumeralReplacesThePercentage() {
+        let dial = GaugeDial(title: "Month")
+        let type = GaugeType.standard
+        dial.draw(.value(.init(used: 0.25, elapsed: 0.5, numeral: "$12.40")), diameter: 84, tokens: Appearance.graphite.tokens, type: type, scale: 2)
+        #expect(dial.numeral.string as? String == "$12.40")
+        dial.draw(.value(.init(used: 0.25, elapsed: 0.5)), diameter: 84, tokens: Appearance.graphite.tokens, type: type, scale: 2)
+        #expect(dial.numeral.string as? String == "25%")
+    }
+
+    @Test func aNumeralWiderThanTheDialShrinksToFit() {
+        let type = GaugeType.standard
+        let dial = GaugeDial(title: "Month")
+        dial.draw(.value(.init(used: 0.25, elapsed: 0.5, numeral: "$12.40")), diameter: 84, tokens: Appearance.graphite.tokens, type: type, scale: 2)
+        #expect(dial.numeral.fontSize < Fonts.gaugeNumeral.pointSize, "six characters would run into the arc")
+        #expect(dial.numeral.frame.width >= 0)
+        dial.draw(.value(.init(used: 1, elapsed: 0.5)), diameter: 84, tokens: Appearance.graphite.tokens, type: type, scale: 2)
+        #expect(dial.numeral.fontSize == Fonts.gaugeNumeral.pointSize, "a percentage keeps its size")
+    }
+
+    @Test func aRoomWithNoPeriodNeverTicks() async {
+        let monitor = UsageMonitor(fetch: { .unavailable }, period: nil)
+        monitor.start()
+        #expect(!monitor.isTicking)
+        let ticking = UsageMonitor(fetch: { .unavailable }, period: .seconds(900))
+        ticking.start()
+        #expect(ticking.isTicking)
+        ticking.stop()
+    }
+
+    private func settle(_ condition: @MainActor () -> Bool) async {
+        for _ in 0..<200 where !condition() {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    @Test func aRoomWithNoPeriodAsksOnlyWhenShown() async {
+        let counter = UsageGaugeTests.Counter()
+        let monitor = UsageMonitor(fetch: { counter.bump(); return .unavailable }, spacing: .zero, period: nil)
+        monitor.start()
+        try? await Task.sleep(for: .milliseconds(60))
+        #expect(counter.count == 0, "a room with no period never asks while it is out of sight")
+        monitor.shown()
+        await settle { counter.count == 1 }
+        #expect(counter.count == 1)
+    }
+
+    @Test func aRoomWithAPeriodLeavesShowingToItsPeriod() async {
+        let counter = UsageGaugeTests.Counter()
+        let monitor = UsageMonitor(fetch: { counter.bump(); return .unavailable }, spacing: .zero, period: .seconds(900))
+        monitor.start()
+        await settle { counter.count == 1 && monitor.state == .none }
+        monitor.shown()
+        try? await Task.sleep(for: .milliseconds(60))
+        #expect(counter.count == 1, "showing a room with a period asks nothing new")
+        monitor.stop()
+    }
+}
+
+@MainActor @Suite struct ClaudeModelsTests {
+    @Test func theModelsTabListsOnlyClaudeModels() throws {
+        let file = UsageCardTests.statsFile.replacingOccurrences(
+            of: #""claude-opus-5-5":300"#, with: #""claude-opus-5-5":300,"vendor/model-2":900"#)
+        #expect(file != UsageCardTests.statsFile)
+        let stats = try #require(UsageStats.parse(Data(file.utf8), calendar: UsageCardTests.calendar))
+        #expect(stats.models.allSatisfy { $0.id.hasPrefix("claude-") } && stats.models.count == 3)
+    }
+
+    @Test func aClaudeModelNamedThroughAnotherProviderStillCounts() throws {
+        let file = UsageCardTests.statsFile.replacingOccurrences(
+            of: #""claude-opus-5-5":300"#, with: #""claude-opus-5-5":300,"us.anthropic.claude-sonnet-5-5":900"#)
+        let stats = try #require(UsageStats.parse(Data(file.utf8), calendar: UsageCardTests.calendar))
+        #expect(stats.models.map(\.id).contains("us.anthropic.claude-sonnet-5-5"))
     }
 }

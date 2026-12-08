@@ -7,8 +7,7 @@ import Testing
         let space = try Spec().section("### 15.3 Space")
         let sidebar = Metrics.Sidebar.self
         for phrase in [
-            "the \"Favorites\" label takes an \(written(sidebar.labelRow)) pt line and sits \(written(sidebar.labelGap)) pt above the first favorite",
-            "the room switch sits \(written(sidebar.sectionGap)) pt below the last favorite",
+            "the room switch sits at the card's padding",
             "the list starts \(written(sidebar.listGap)) pt below the switch",
             "A folder's members start \(written(sidebar.folderTail)) pt below its row",
             "the next folder starts \(written(sidebar.groupGap)) pt below the last member",

@@ -54,10 +54,22 @@ final class SessionManager {
     /// The room on screen, whose canvas is `canvas`. The other room's canvas waits in `hidden` with its order and its
     /// parked frames, and its sessions run on with no mirrors (SPEC 11.13).
     private(set) var room: Room = .personal
-    private var hidden = CanvasModel()
+    private var hidden: [Room: CanvasModel] = [:]
+    private var hiddenLeaves: [SessionID] { hidden.values.flatMap(\.leaves) }
+    private var hiddenWanted: [SessionID] { hidden.values.flatMap(\.wanted) }
+    private var hiddenParked: [SessionID] { hidden.values.flatMap(\.parkedFrames) }
+    private func hiddenRoom(holding id: SessionID) -> Room? { hidden.first { $0.value.contains(id) }?.key }
     /// Whether Cmd-S hid the sidebar. The canvas lays out across its width, and the choice is kept across launches.
     private(set) var sidebarHidden = false
     private(set) var roomNames: [Room: String] = [:]
+
+    /// Frames of rooms this build does not offer, written back with every save.
+    private struct Outside {
+        var records: [SessionRecord] = []
+        var canvas: [SessionID] = []
+        var parked: [SessionID] = []
+    }
+    private var outside = Outside()
 
     func setRoomName(_ name: String?, for room: Room) {
         guard roomNames[room] != name else { return }
@@ -108,22 +120,29 @@ final class SessionManager {
     func start() {
         let saved = load()
         favorites = saved.favorites
-        room = saved.room
+        // A room this build does not offer stays in the file but never comes on screen.
+        room = RoomCatalog.spec(saved.room) == nil ? RoomCatalog.first : saved.room
         onRoomChange?(room)
+        roomNames = saved.roomNames
         if saved.sidebarHidden != sidebarHidden {
             sidebarHidden = saved.sidebarHidden
-            roomNames = saved.roomNames
             onSidebarVisibilityChange?(sidebarHidden)
         }
         folders = saved.folders
         palette = saved.palette
         let running = scanRuntime()
-        for record in saved.sessions {
+        // A room this build does not offer keeps its frames as they were written: never shown, launched or adopted.
+        let away = saved.sessions.filter { RoomCatalog.spec($0.room) == nil }
+        let awayIDs = Set(away.map(\.id))
+        outside = Outside(
+            records: away, canvas: saved.canvas.filter(awayIDs.contains), parked: saved.parked.filter(awayIDs.contains))
+        for record in saved.sessions where !awayIDs.contains(record.id) {
             let live = running[record.id] != nil || Self.answers(socketPath(record.id))
             sessions[record.id] = Session(record: record, status: live ? .connecting : .dormant)
         }
         var adopted: [SessionID] = []
-        for info in running.values.sorted(by: { $0.started < $1.started }) where sessions[info.session] == nil {
+        for info in running.values.sorted(by: { $0.started < $1.started })
+        where sessions[info.session] == nil && !awayIDs.contains(info.session) {
             let record = SessionRecord(
                 id: info.session, kind: info.kind, worktree: info.worktree, repository: info.worktree,
                 name: LaunchPlan.name(worktree: info.worktree, home: environment.home), created: info.started, room: room)
@@ -139,13 +158,14 @@ final class SessionManager {
                 parked: Set(saved.parked.filter(mine)), cap: cap)
         }
         canvas = launched(room)
-        hidden = launched(room.other)
-        for id in canvas.leaves + hidden.leaves where sessions[id]?.isConnected == true {
+        hidden = Dictionary(uniqueKeysWithValues: RoomCatalog.rooms.filter { $0.room != room }.map { ($0.room, launched($0.room)) })
+        for id in canvas.leaves + hiddenLeaves where sessions[id]?.isConnected == true {
             connect(id)
         }
         canvasChanged()
         // What was adopted or reordered here is in memory only until a save, which a crash would lose.
-        if !adopted.isEmpty || Set(canvas.wanted + hidden.wanted) != Set(saved.canvas) || canvas.parkedFrames + hidden.parkedFrames != saved.parked {
+        if !adopted.isEmpty || Set(canvas.wanted + hiddenWanted + outside.canvas) != Set(saved.canvas)
+            || Set(canvas.parkedFrames + hiddenParked + outside.parked) != Set(saved.parked) {
             scheduleSave()
         }
     }
@@ -214,7 +234,7 @@ final class SessionManager {
     }
 
     func activate(_ id: SessionID) {
-        if hidden.contains(id) { setRoom(room.other) }
+        if let other = hiddenRoom(holding: id) { setRoom(other) }
         guard canvas.contains(id) else { return }
         let before = canvas.onCanvas
         let change = canvas.activate(id, cap: cap)
@@ -225,15 +245,29 @@ final class SessionManager {
 
     /// Cmd-T and Cmd-Shift-T: a new leaf in the active leaf's worktree, or the home folder with none open. A favorite
     /// with no live session names the worktree it starts in.
+    /// Every way the owner opens a frame: through the room's own step first, when it has one.
+    func requestLeaf(_ kind: NewLeaf, in place: SessionPlace? = nil, interactive: Bool = true) {
+        let room = self.room
+        guard let gate = RoomCatalog.spec(room)?.gate else {
+            openLeaf(kind, in: place)
+            return
+        }
+        gate.prepare(FrameRequest(room: room, kind: kind, place: place, interactive: interactive)) { [weak self] extras in
+            guard let self, let extras, self.room == room else { return }
+            self.openLeaf(kind, in: place, extras: extras)
+        }
+    }
+
     @discardableResult
-    func openLeaf(_ kind: NewLeaf, in place: SessionPlace? = nil) -> SessionID {
+    func openLeaf(_ kind: NewLeaf, in place: SessionPlace? = nil, extras: [String: JSONValue] = [:]) -> SessionID {
         let base = canvas.active.flatMap { sessions[$0]?.record }
         let worktree = place?.worktree ?? base?.worktree ?? environment.home
         let id = SessionID()
-        let record = SessionRecord(
+        var record = SessionRecord(
             id: id, kind: kind == .claude ? .claude(session: UUID()) : .shell, worktree: worktree,
             repository: place?.repository ?? base?.repository ?? worktree, name: LaunchPlan.name(worktree: worktree, home: environment.home),
             created: .now(), room: room)
+        record.extras = extras
         sessions[id] = Session(record: record, status: .starting)
         let change = canvas.insert(id, cap: cap)
         apply(CanvasChange(entered: [], left: change.left))
@@ -250,7 +284,8 @@ final class SessionManager {
             self.focused = nil
         }
         let leaving = canvas.onCanvas
-        swap(&canvas, &hidden)
+        hidden[room] = canvas
+        canvas = hidden.removeValue(forKey: next) ?? CanvasModel()
         room = next
         for id in leaving { leftCanvas(id) }
         for id in canvas.onCanvas { enteredCanvas(id) }
@@ -301,7 +336,7 @@ final class SessionManager {
         attention.remove(id)
         folders.apply(.remove(id))
         canvas.remove(id)
-        hidden.remove(id)
+        for key in Array(hidden.keys) { hidden[key]?.remove(id) }
         observer?.mirrorDidChange(id)
         let change = canvas.fit(cap: cap)
         for entered in change.entered { enteredCanvas(entered) }
@@ -497,10 +532,13 @@ final class SessionManager {
             return SessionSummary(
                 id: id, number: index + 1, repository: LaunchPlan.name(worktree: record.repository, home: environment.home),
                 worktree: record.name, isOnCanvas: index < onCanvas, isActive: index == 0 && onCanvas > 0, mark: mark(for: id),
-                folder: folders.folder(holding: id)?.id, creationOrder: creation[id])
+                folder: folders.folder(holding: id)?.id, creationOrder: creation[id],
+                detail: RoomCatalog.spec(record.room)?.detail?(record))
         }
-        let waiting = hidden.leaves.map { mark(for: $0) }
-        sessionsModel.publish(summaries, folders: folders.inRoom(room), otherRoom: FramesList.rollUp(waiting))
+        let waiting = hidden.compactMapValues { FramesList.rollUp($0.leaves.map { mark(for: $0) }) }
+        var running: [Room: Int] = [:]
+        for session in sessions.values where session.isRunning { running[session.record.room, default: 0] += 1 }
+        sessionsModel.publish(summaries, folders: folders.inRoom(room), waiting: waiting, running: running)
     }
 
     /// The palette's recent use, which the state file keeps (SPEC 17).
@@ -516,9 +554,10 @@ final class SessionManager {
         pendingSave?.cancel()
         pendingSave = nil
         let state = AppState(
-            favorites: favorites, room: room, canvas: canvas.wanted + hidden.wanted,
-            sessions: (canvas.leaves + hidden.leaves).compactMap { sessions[$0]?.record }, folders: folders, palette: palette,
-            parked: canvas.parkedFrames + hidden.parkedFrames, sidebarHidden: sidebarHidden, roomNames: roomNames)
+            favorites: favorites, room: room, canvas: canvas.wanted + hiddenWanted + outside.canvas,
+            sessions: (canvas.leaves + hiddenLeaves).compactMap { sessions[$0]?.record } + outside.records, folders: folders,
+            palette: palette, parked: canvas.parkedFrames + hiddenParked + outside.parked, sidebarHidden: sidebarHidden,
+            roomNames: roomNames)
         let store = self.store
         let log = self.log
         saveQueue.async {
@@ -602,6 +641,15 @@ final class SessionManager {
 
     private func spawn(_ id: SessionID, resume: Bool) {
         guard let session = sessions[id], let size = session.wantedSize ?? Self.defaultSize else { return }
+        // A room outside the catalog, or one that refuses, fails the frame before any program starts in its place.
+        let launch = RoomLaunch(home: environment.home, record: session.record, defaults: .standard)
+        guard let room = RoomCatalog.spec(session.record.room) else { return refuse(session, "This frame's room is not in this build.", size) }
+        if let reason = room.refusal?(launch) { return refuse(session, reason, size) }
+        if case .failed(.refused) = session.status, session.mirror != nil {
+            // The notice of a refusal goes, so the helper's screen takes the frame.
+            session.mirror = nil
+            observer?.mirrorDidChange(id)
+        }
         // An exited helper's link can still be open, and its end must not read as the new helper's.
         session.link?.close()
         session.link = nil
@@ -612,19 +660,7 @@ final class SessionManager {
         session.restarting = false
         session.attempt += 1
         let attempt = session.attempt
-        let record = session.record
-        var kind = LaunchSpec.Kind.shell
-        var claude: UUID?
-        if case .claude(let conversation) = record.kind {
-            kind = .claude
-            claude = conversation
-        }
-        let spec = LaunchSpec(
-            session: id, kind: kind, worktree: record.worktree, size: size, scrollbackBytes: environment.scrollbackBytes,
-            claudeSession: claude, resume: resume,
-            environment: LaunchPlan.environment(
-                base: environment.processEnvironment, runtime: environment.runtime, locale: environment.locale,
-                loginShell: environment.loginShell, room: record.room, home: environment.home))
+        let spec = Self.launchSpec(session.record, size: size, resume: resume, environment: environment, room: room)
         sessionChanged(id)
         let launcher = self.launcher
         io.async { [weak self] in
@@ -725,7 +761,7 @@ final class SessionManager {
 
     /// A session keeps its room's palette for life, shown or not, so its program's color queries never change under it.
     private func palette(of id: SessionID) -> Appearance {
-        (sessions[id]?.record.room ?? room).appearance
+        RoomCatalog.appearance(of: sessions[id]?.record.room ?? room)
     }
 
     private func makeMirror(_ id: SessionID) -> Mirror {
@@ -783,8 +819,8 @@ final class SessionManager {
             session.status = .dormant
             // Off canvas as well as on it: a grow must not bring back a frame with no program to show. A frame of the hidden
             // room parks in its own canvas, which has no mirrors to move.
-            if hidden.contains(id) {
-                _ = hidden.park(id)
+            if let other = hiddenRoom(holding: id) {
+                _ = hidden[other]?.park(id)
             } else {
                 apply(canvas.park(id))
                 refill()
@@ -904,6 +940,39 @@ final class SessionManager {
         log.error("reattaching after \(String(describing: fault), privacy: .public)")
         guard session.attachFailures <= 3 else { return fail(session, .mirror(fault)) }
         connect(session.record.id)
+    }
+
+    /// What the helper starts a frame from: its kind, worktree and size, its room's environment, and the variables
+    /// its room holds past the login shell.
+    static func launchSpec(
+        _ record: SessionRecord, size: TerminalSize, resume: Bool, environment: SessionEnvironment, room: RoomSpec
+    ) -> LaunchSpec {
+        var kind = LaunchSpec.Kind.shell
+        var claude: UUID?
+        if case .claude(let conversation) = record.kind {
+            kind = .claude
+            claude = conversation
+        }
+        return LaunchSpec(
+            session: record.id, kind: kind, worktree: record.worktree, size: size, scrollbackBytes: environment.scrollbackBytes,
+            claudeSession: claude, resume: resume,
+            environment: LaunchPlan.environment(
+                base: environment.processEnvironment, runtime: environment.runtime, locale: environment.locale,
+                loginShell: environment.loginShell, room: room.room, home: environment.home, record: record),
+            held: room.held)
+    }
+
+    /// The frame fails with `reason`, and its screen says it, since no program will.
+    private func refuse(_ session: Session, _ reason: String, _ size: TerminalSize) {
+        fail(session, .refused(reason))
+        let mirror = makeMirror(session.record.id)
+        do {
+            try mirror.notice("\r\n " + reason.replacingOccurrences(of: "\n", with: "\r\n ") + "\r\n", size: size)
+            session.mirror = mirror
+        } catch {
+            log.error("a refusal could not show: \(String(describing: error), privacy: .public)")
+        }
+        observer?.mirrorDidChange(session.record.id)
     }
 
     private func fail(_ session: Session, _ failure: SessionFailure) {

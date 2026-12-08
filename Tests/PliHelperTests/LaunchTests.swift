@@ -84,6 +84,49 @@ private func shellOutput(_ shell: String, _ script: String) throws -> String {
         #expect(arguments.last == "claude --resume \(claudeText) -n 'my leaf'; exec /bin/zsh -l")
     }
 
+    @Test func heldVariablesComeBackAfterTheLoginShellAndOnlyByName() {
+        var spec = launch(.claude)
+        spec.environment = ["ANTHROPIC_AUTH_TOKEN": "k-secret"]
+        spec.held = ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"]
+        let arguments = LoginCommand.arguments(for: spec, shell: "/bin/zsh")
+        #expect(arguments.last?.hasPrefix(LoginCommand.restore(spec.held, for: .posix)) == true)
+        #expect(arguments.last?.hasSuffix("claude --session-id \(claudeText) -n 'my leaf'; exec /bin/zsh -l") == true)
+        #expect(!arguments.contains { $0.contains("k-secret") }, "a held value never goes into an argument")
+        #expect(LoginCommand.arguments(for: launch(.shell), shell: "/bin/zsh") == ["/bin/zsh", "-l"], "a shell frame is as it was")
+        let environment = ChildEnvironment.build(
+            from: ["ANTHROPIC_AUTH_TOKEN": "k-secret", "PLI_HELD_STALE": "x"], session: session, socket: "/tmp/s", shell: "/bin/zsh",
+            held: spec.held)
+        #expect(environment.contains("PLI_HELD_ANTHROPIC_AUTH_TOKEN=k-secret"))
+        #expect(!environment.contains { $0.hasPrefix("PLI_HELD_ANTHROPIC_API_KEY=") || $0.hasPrefix("PLI_HELD_STALE=") })
+    }
+
+    @Test(arguments: ["/bin/zsh", "/bin/sh"])
+    func theRestoreUndoesWhatStartupFilesSet(shell: String) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: shell)
+        let held = ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"]
+        // Standing in for a startup file, the line before the restore sets both again.
+        let script = "export ANTHROPIC_AUTH_TOKEN=from-startup ANTHROPIC_API_KEY=from-startup; " + LoginCommand.restore(held, for: .posix)
+            + " printf '%s|%s|%s' \"${ANTHROPIC_AUTH_TOKEN-unset}\" \"${ANTHROPIC_API_KEY-unset}\" \"${PLI_HELD_ANTHROPIC_AUTH_TOKEN-gone}\""
+        process.arguments = ["-c", script]
+        process.environment = ["PATH": "/usr/bin:/bin", "PLI_HELD_ANTHROPIC_AUTH_TOKEN": "k-launch"]
+        let output = Pipe()
+        process.standardOutput = output
+        try process.run()
+        process.waitUntilExit()
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(text == "k-launch|unset|gone")
+    }
+
+    @Test func aHeldNameMustBeAShellName() {
+        var spec = launch(.claude)
+        spec.held = ["BAD;NAME"]
+        #expect(throws: LaunchSpec.Problem.invalidEnvironment(name: "BAD;NAME")) { try spec.validate() }
+        spec.held = ["GOOD_NAME1"]
+        let back = try? LaunchSpec(json: Array((try? spec.encoded())?.utf8 ?? "".utf8))
+        #expect(back?.held == ["GOOD_NAME1"])
+    }
+
     @Test func anEmptyNameIsLeftOut() {
         let arguments = LoginCommand.arguments(for: launch(.claude, name: ""), shell: "/bin/zsh")
         #expect(arguments.last == "claude --session-id \(claudeText); exec /bin/zsh -l")

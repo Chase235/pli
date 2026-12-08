@@ -18,6 +18,9 @@ public struct Favorite: Codable, Hashable, Sendable {
 /// A missing key reads as its default; another version does not decode.
 public struct AppState: Codable, Hashable, Sendable {
     public static let version = 1
+    /// The minor format this build writes. Format 2 keeps a room id the build does not offer. A file without the stamp
+    /// predates that, so its unknown rooms read as Personal, as they did through 0.5.1.
+    public static let format = 2
 
     public var favorites: [Favorite]
     /// The room on screen. A file from before rooms reads as Personal.
@@ -55,6 +58,7 @@ public struct AppState: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case version
+        case format
         case favorites
         case room
         case canvas
@@ -81,12 +85,23 @@ public struct AppState: Codable, Hashable, Sendable {
         parked = (try? container.decodeIfPresent([SessionID].self, forKey: .parked)) ?? []
         sidebarHidden = (try? container.decodeIfPresent(Bool.self, forKey: .sidebarHidden)) ?? false
         let names = (try? container.decodeIfPresent([String: String].self, forKey: .roomNames)) ?? [:]
-        roomNames = Dictionary(uniqueKeysWithValues: names.compactMap { key, name in Room(rawValue: key).map { ($0, name) } })
+        roomNames = Dictionary(uniqueKeysWithValues: names.compactMap { key, name in key.isEmpty ? nil : (Room(key), name) })
+        if ((try? container.decodeIfPresent(Int.self, forKey: .format)) ?? 1) < 2 { readRoomsAsBeforeTheyWereKept() }
+    }
+
+    private mutating func readRoomsAsBeforeTheyWereKept() {
+        let known: Set<Room> = [.work, .personal]
+        func old(_ room: Room) -> Room { known.contains(room) ? room : .personal }
+        room = old(room)
+        for index in sessions.indices { sessions[index].room = old(sessions[index].room) }
+        for folder in folders where !known.contains(folder.room) { folders.place(folder.id, in: .personal) }
+        roomNames = roomNames.filter { known.contains($0.key) }
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(Self.version, forKey: .version)
+        try container.encode(Self.format, forKey: .format)
         try container.encode(favorites, forKey: .favorites)
         try container.encode(room, forKey: .room)
         try container.encode(canvas, forKey: .canvas)
@@ -96,7 +111,7 @@ public struct AppState: Codable, Hashable, Sendable {
         try container.encode(parked, forKey: .parked)
         try container.encode(sidebarHidden, forKey: .sidebarHidden)
         if !roomNames.isEmpty {
-            try container.encode(Dictionary(uniqueKeysWithValues: roomNames.map { ($0.key.rawValue, $0.value) }), forKey: .roomNames)
+            try container.encode(Dictionary(uniqueKeysWithValues: roomNames.map { ($0.key.id, $0.value) }), forKey: .roomNames)
         }
     }
 

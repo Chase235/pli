@@ -142,6 +142,14 @@ final class Mirror {
         try terminal.setMode(.synchronizedOutput, true)
     }
 
+    /// A fresh screen of `size` holding `text`, for a frame whose program never started, so the frame says why.
+    func notice(_ text: String, size: TerminalSize) throws(TerminalError) {
+        let screen = try Terminal(columns: Int(size.columns), rows: Int(size.rows), scrollbackLimitBytes: scrollbackBytes)
+        install(screen, offset: 0)
+        try resize(to: size)
+        Array(text.utf8).withUnsafeBytes { screen.write($0) }
+    }
+
     func resize(to size: TerminalSize) throws(TerminalError) {
         guard let terminal, terminal.columns != Int(size.columns) || terminal.rows != Int(size.rows)
             || terminal.cellWidthPixels != Int(size.cellWidth) || terminal.cellHeightPixels != Int(size.cellHeight)

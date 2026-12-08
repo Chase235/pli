@@ -88,13 +88,21 @@ extension CanvasCapture {
     public func renderUsageCard(
         over scene: CaptureScene, window: CGSize, card state: UsageCardScene
     ) throws(CaptureError) -> (image: CGImage, blurDrawn: Bool) {
-        let layers = UsageCardLayer()
         var drawing = UsageCardDrawing(
             palette: appearance, room: state.room, tab: UsageTab(rawValue: state.tab) ?? .usage, state: state.state,
             readAt: state.reading == .refused || state.reading == .waiting ? nil : SidebarCapture.usageNow.addingTimeInterval(-240),
             stats: state.stats, now: SidebarCapture.usageNow)
         drawing.focused = state.focusDone ? .done : .tab(drawing.tab)
         drawing.showsFocus = state.focusDone
+        return try renderUsageCard(over: scene, window: window, drawing: drawing)
+    }
+
+    /// The card for a drawing given whole, as a room's own reading needs.
+    func renderUsageCard(
+        over scene: CaptureScene, window: CGSize, drawing: UsageCardDrawing
+    ) throws(CaptureError) -> (image: CGImage, blurDrawn: Bool) {
+        let layers = UsageCardLayer()
+        var drawing = drawing
         drawing.scale = scale
         return try renderOverlayCard(over: scene, window: window, cardSize: UsageCardGeometry().size) { card in
             card.content.addSublayer(layers)

@@ -7,16 +7,13 @@ import PliState
 /// What a row in the sidebar stands for. Each is the identity a row keeps across updates, so a mark that changes
 /// state changes in place and a collapsed folder keeps its place.
 enum SidebarRowID: Hashable, Sendable {
-    case favorite(String)
-    case favoritesEmpty
     case folder(FolderID)
     case frame(SessionID)
 }
 
-/// One row of the sidebar's list or favorites, with everything it draws.
+/// One row of the sidebar's list, with everything it draws.
 struct SidebarRow: Hashable, Sendable {
     enum Content: Hashable, Sendable {
-        case favorite(label: String)
         /// A collapsed folder carries the mark of its most urgent frame, and an open one none.
         case folder(name: String, count: Int, isOpen: Bool, mark: Mark?)
         case frame(SessionSummary, indented: Bool)
@@ -85,41 +82,29 @@ enum FramesList {
 /// (SPEC 11 and 15.3). Pure geometry, so a test can hold it to the reference render.
 struct SidebarLayout {
     let width: CGFloat
-    /// The "Favorites" label's line.
-    let label: CGRect
-    let switchFrame: CGRect
+    /// The room navigator's header, at the card's padding above the list.
+    let headerFrame: CGRect
+    var switchFrame: CGRect { headerFrame }
     /// Where the list's first row starts.
     let listTop: CGFloat
     /// The top of the scrolling part: the card's padding.
     let clipTop = Metrics.Sidebar.padding
     let frames: [SidebarRowID: CGRect]
-    /// Every row a key can reach, top to bottom: the favorites, then the list.
+    /// Every row a key can reach, top to bottom.
     let order: [SidebarRowID]
     let contentBottom: CGFloat
 
-    init(width: CGFloat, favorites: [SidebarRow], list: [SidebarRow]) {
+    init(width: CGFloat, list: [SidebarRow], headerHeight: CGFloat = Metrics.ViewSwitch.height) {
         let sidebar = Metrics.Sidebar.self
         self.width = width
         let inner = max(0, width - 2 * sidebar.padding)
         let row = { (y: CGFloat, height: CGFloat) in
             CGRect(x: sidebar.rowInset, y: y, width: max(0, width - 2 * sidebar.rowInset), height: height)
         }
-        label = CGRect(x: sidebar.padding, y: sidebar.padding, width: inner, height: sidebar.labelRow)
         var frames: [SidebarRowID: CGRect] = [:]
         var order: [SidebarRowID] = []
-        var y = label.maxY + sidebar.labelGap
-        for favorite in favorites {
-            frames[favorite.id] = row(y, sidebar.favoritePitch)
-            order.append(favorite.id)
-            y += sidebar.favoritePitch
-        }
-        if favorites.isEmpty {
-            frames[.favoritesEmpty] = row(y, sidebar.favoritePitch)
-            y += sidebar.favoritePitch
-        }
-        y += sidebar.sectionGap
-        switchFrame = CGRect(x: sidebar.padding, y: y, width: inner, height: Metrics.ViewSwitch.height)
-        y = switchFrame.maxY + sidebar.listGap
+        headerFrame = CGRect(x: sidebar.padding, y: sidebar.padding, width: inner, height: headerHeight)
+        var y = headerFrame.maxY + sidebar.listGap
         listTop = y
         var bottom = y
         var previous: SidebarRow.Content?
@@ -141,7 +126,6 @@ struct SidebarLayout {
         switch content {
         case .folder: Metrics.Sidebar.folderRow
         case .frame: Metrics.Sidebar.leafRow
-        case .favorite: Metrics.Sidebar.worktreeRow
         }
     }
 
@@ -150,7 +134,6 @@ struct SidebarLayout {
         switch content {
         case .folder: Metrics.Sidebar.folderRow + Metrics.Sidebar.folderTail
         case .frame: Metrics.Sidebar.leafRowPitch
-        case .favorite: Metrics.Sidebar.worktreeRow
         }
     }
 

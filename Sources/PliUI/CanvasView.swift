@@ -402,6 +402,7 @@ final class CanvasView: NSView, SessionObserver, LeafViewDelegate, LiftCoordinat
     private func refreshStrip(_ id: SessionID) {
         guard let view = leafViews[id] else { return }
         view.strip.name = label(id)
+        view.strip.detail = manager.sessionsModel[id]?.detail
         view.strip.mark = manager.mark(for: id)
         let isMiniature = geometry?.placement(for: id)?.isMiniature == true
         view.miniatureLabel = isMiniature ? manager.sessionsModel[id]?.spokenName ?? view.strip.name : nil

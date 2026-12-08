@@ -48,8 +48,22 @@ enum LoginCommand {
         if !spec.name.isEmpty {
             words += ["-n", ShellQuote.quote(spec.name, for: dialect)]
         }
-        let command = words.joined(separator: " ") + "; exec " + ShellQuote.quote(shell, for: dialect) + " -l"
+        let command = restore(spec.held, for: dialect) + words.joined(separator: " ") + "; exec " + ShellQuote.quote(shell, for: dialect) + " -l"
         return [shell, "-l", "-c", command]
+    }
+
+    /// Runs after the login shell's startup files: each held variable takes its launch value back from its
+    /// `PLI_HELD_` copy, or is removed when it had none, and the copy goes.
+    static func restore(_ held: [String], for dialect: ShellDialect) -> String {
+        held.map { name in
+            let copy = "PLI_HELD_" + name
+            switch dialect {
+            case .posix:
+                return "if [ -n \"${\(copy)+x}\" ]; then export \(name)=\"$\(copy)\"; else unset \(name); fi; unset \(copy); "
+            case .fish:
+                return "if set -q \(copy); set -gx \(name) $\(copy); else; set -e \(name); end; set -e \(copy); "
+            }
+        }.joined()
     }
 }
 
@@ -80,8 +94,9 @@ enum ChildEnvironment {
     static let removedNames: Set<String> = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"]
     static let removedPrefixes = ["TERN_", "WARP_", "ITERM_", "GHOSTTY_", "KITTY_", "WEZTERM_"]
 
-    static func build(from base: [String: String], session: SessionID, socket: String, shell: String) -> [String] {
-        var environment = base.filter { key, value in isPassable(key, value) && !isRemoved(key) }
+    static func build(from base: [String: String], session: SessionID, socket: String, shell: String, held: [String] = []) -> [String] {
+        var environment = base.filter { key, value in isPassable(key, value) && !isRemoved(key) && !key.hasPrefix("PLI_HELD_") }
+        for name in held { if let value = environment[name] { environment["PLI_HELD_" + name] = value } }
         environment["TERM"] = "xterm-256color"
         environment["COLORTERM"] = "truecolor"
         environment["TERM_PROGRAM"] = "pli"

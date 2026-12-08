@@ -479,7 +479,7 @@ import Testing
         let (stage, folder) = foldered()
         defer { stage.close() }
         let moving = stage.fake.summaries[0].id
-        drag(stage, .frame(moving), to: CGPoint(x: 120, y: stage.controller.layout.label.minY + 2))
+        drag(stage, .frame(moving), to: CGPoint(x: 120, y: stage.controller.layout.headerFrame.minY + 2))
         #expect(stage.fake.folders[id: folder]?.members.contains(moving) == false)
     }
 

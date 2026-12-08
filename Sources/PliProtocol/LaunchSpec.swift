@@ -38,12 +38,16 @@ public struct LaunchSpec: Hashable, Sendable {
     public var resume: Bool
     public var name: String
     public var environment: [String: String]?
+    /// Variables whose launch values a Claude session's program keeps, whatever the login shell's startup files set:
+    /// names alone, the values riding in the environment.
+    public var held: [String]
 
     public init(
         session: SessionID, kind: Kind, worktree: String, size: TerminalSize,
         scrollbackBytes: Int = LaunchSpec.defaultScrollbackBytes, claudeSession: UUID? = nil, resume: Bool = false,
-        name: String = "", environment: [String: String]? = nil
+        name: String = "", environment: [String: String]? = nil, held: [String] = []
     ) {
+        self.held = held
         self.session = session
         self.kind = kind
         self.worktree = worktree
@@ -69,7 +73,7 @@ public struct LaunchSpec: Hashable, Sendable {
         self.init(
             session: fields.session, kind: fields.kind, worktree: fields.worktree, size: size,
             scrollbackBytes: fields.scrollback ?? Self.defaultScrollbackBytes, claudeSession: fields.claudeSession,
-            resume: fields.resume ?? false, name: fields.name ?? "", environment: fields.environment)
+            resume: fields.resume ?? false, name: fields.name ?? "", environment: fields.environment, held: fields.held ?? [])
         try validate()
     }
 
@@ -78,7 +82,7 @@ public struct LaunchSpec: Hashable, Sendable {
         let fields = Fields(
             session: session, kind: kind, worktree: worktree, columns: size.columns, rows: size.rows,
             cellWidth: size.cellWidth, cellHeight: size.cellHeight, scrollback: scrollbackBytes,
-            claudeSession: claudeSession, resume: resume, name: name, environment: environment)
+            claudeSession: claudeSession, resume: resume, name: name, environment: environment, held: held.isEmpty ? nil : held)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         do {
@@ -101,6 +105,16 @@ public struct LaunchSpec: Hashable, Sendable {
         }) {
             throw .invalidEnvironment(name: name)
         }
+        // Held names go into the shell command, so each is a plain shell name.
+        if let name = held.first(where: { !Self.isShellName($0) }) { throw .invalidEnvironment(name: name) }
+    }
+
+    static func isShellName(_ name: String) -> Bool {
+        guard let first = name.utf8.first, !(UInt8(ascii: "0") ... UInt8(ascii: "9")).contains(first) else { return false }
+        return name.utf8.allSatisfy { byte in
+            (UInt8(ascii: "a") ... UInt8(ascii: "z")).contains(byte) || (UInt8(ascii: "A") ... UInt8(ascii: "Z")).contains(byte)
+                || (UInt8(ascii: "0") ... UInt8(ascii: "9")).contains(byte) || byte == UInt8(ascii: "_")
+        }
     }
 
     /// The kind as the protocol names it. Meaningful for a valid spec only.
@@ -122,6 +136,7 @@ public struct LaunchSpec: Hashable, Sendable {
         var resume: Bool?
         var name: String?
         var environment: [String: String]?
+        var held: [String]?
     }
 }
 

@@ -73,6 +73,49 @@ private func heardClose(_ fake: FakeHelper) -> Bool {
 }
 
 @MainActor @Suite struct SessionManagerTests {
+    @Test func aRoomThisBuildDoesNotOfferKeepsItsFramesAndFields() throws {
+        let harness = try Harness()
+        let mine = SessionID(), elsewhere = SessionID()
+        var kept = record(elsewhere)
+        kept.room = Room("elsewhere")
+        kept.extras = ["chosen": .object(["id": .string("m"), "name": .string("M")])]
+        try harness.store.save(AppState(canvas: [mine, elsewhere], sessions: [record(mine), kept], parked: []))
+        harness.manager.start()
+        #expect(harness.manager.canvas.leaves == [mine], "a room this build does not offer never comes on screen")
+        #expect(harness.manager.record(for: elsewhere) == nil)
+        harness.manager.saveNow()
+        harness.manager.waitForSaves()
+        guard case .loaded(let state) = try harness.store.load() else {
+            Issue.record("the state did not load")
+            return
+        }
+        #expect(state.sessions.first { $0.id == elsewhere } == kept, "written back as it was read")
+        #expect(state.canvas.contains(elsewhere))
+    }
+
+    @Test func aFileFromBeforeKeptRoomsShowsItsFramesInPersonal() throws {
+        let harness = try Harness()
+        let old = SessionID()
+        var frame = record(old)
+        frame.room = Room("old-work")
+        var object = try #require(
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(AppState(room: Room("old-work"), canvas: [old], sessions: [frame])))
+                as? [String: Any])
+        object["format"] = nil
+        try FileManager.default.createDirectory(at: harness.test.support, withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: object).write(to: harness.test.support.appending(path: "state.json"))
+        harness.manager.start()
+        #expect(harness.manager.room == .personal)
+        #expect(harness.manager.canvas.leaves == [old], "a frame 0.5.1 showed in Personal still shows there")
+    }
+
+    @Test func roomNamesComeBackAtLaunch() throws {
+        let harness = try Harness()
+        try harness.store.save(AppState(roomNames: [.work: "Studio"]))
+        harness.manager.start()
+        #expect(harness.manager.roomName(.work) == "Studio")
+    }
+
     @Test func aLiveHelperIsReattachedAndItsScreenRebuilt() async throws {
         let harness = try Harness()
         let fake = try FakeHelper(runtime: harness.test.runtime, worktree: "/tmp", screen: "fake$ ")

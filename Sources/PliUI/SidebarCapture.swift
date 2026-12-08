@@ -116,7 +116,16 @@ public enum SidebarCapture {
         }
     }
 
-    private static func snapshot(_ card: CardLayer, size: CGSize, scale: CGFloat, appearance: Appearance) throws(SidebarCaptureError) -> CGImage {
+    /// The stage's card with `overlay` over it on the card's frame, as a navigator draws over the sidebar.
+    static func render(_ stage: Stage, overlay: CALayer, scale: CGFloat = 2) throws(SidebarCaptureError) -> CGImage {
+        try snapshot(
+            stage.view.cardView.card, overlay: overlay, size: CGSize(width: size.width + 20, height: size.height + 20), scale: scale,
+            appearance: stage.view.palette)
+    }
+
+    private static func snapshot(
+        _ card: CardLayer, overlay: CALayer? = nil, size: CGSize, scale: CGFloat, appearance: Appearance
+    ) throws(SidebarCaptureError) -> CGImage {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw .noMetal }
         let width = Int((size.width * scale).rounded()), height = Int((size.height * scale).rounded())
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
@@ -136,6 +145,11 @@ public enum SidebarCapture {
         card.removeFromSuperlayer()
         root.addSublayer(card)
         card.frame = CGRect(x: 10, y: 10, width: SidebarCapture.size.width, height: SidebarCapture.size.height)
+        if let overlay {
+            overlay.removeFromSuperlayer()
+            root.addSublayer(overlay)
+            overlay.frame = card.frame
+        }
         CATransaction.commit()
         root.layoutIfNeeded()
         card.layoutIfNeeded()
@@ -191,8 +205,7 @@ public enum SidebarCapture {
     public static func renderUsage(_ scene: UsageScene, appearance: Appearance, scale: CGFloat = 2) throws(SidebarCaptureError) -> CGImage {
         let stage = Stage(scene: .frames, appearance: appearance, scale: scale, size: size)
         stage.view.now = { usageNow }
-        let reading = if case .reading = usageState(scene) { true } else { false }
-        stage.view.showUsage(usageState(scene), readAt: reading ? usageNow.addingTimeInterval(-600) : nil)
+        stage.view.showUsage(usageState(scene))
         stage.view.layoutSubtreeIfNeeded()
         stage.view.cardView.card.layoutIfNeeded()
         return try snapshot(stage.view.cardView.card, size: CGSize(width: size.width + 20, height: size.height + 20), scale: scale, appearance: appearance)
@@ -210,7 +223,7 @@ public enum SidebarCapture {
 /// frames, a collapsed folder of two, and a loose frame that is active. Up to ten frames, the rest loose.
 @MainActor
 final class SyntheticHost: SidebarHost {
-    func roomName(_ room: Room) -> String { room.name }
+    func roomName(_ room: Room) -> String { RoomCatalog.name(of: room) }
     func renameRoom(_ room: Room, to name: String) {}
 
     let sessionsModel = SessionsModel()
@@ -260,6 +273,13 @@ final class SyntheticHost: SidebarHost {
         publish()
     }
 
+    /// The room on screen counts its frames with a program, and a waiting room its one frame.
+    private var running: [Room: Int] {
+        var running = [room: summaries.filter { $0.mark != .dash && $0.mark != .smallDimDot }.count]
+        if otherRoom != nil { running[RoomCatalog.next(after: room)] = 1 }
+        return running
+    }
+
     private func publish() {
         let held = summaries.map { summary in
             SessionSummary(
@@ -268,7 +288,10 @@ final class SyntheticHost: SidebarHost {
                 creationOrder: summary.creationOrder)
         }
         // The model lists frames in number order, the active one first, as the session manager publishes them.
-        sessionsModel.publish(held.sorted { $0.number < $1.number }, folders: folders, otherRoom: otherRoom)
+        sessionsModel.publish(
+            held.sorted { $0.number < $1.number }, folders: folders,
+            waiting: otherRoom.map { [RoomCatalog.next(after: room): $0] } ?? [:],
+            running: running)
     }
 
     func setFavorites(_ favorites: [Favorite]) { self.favorites = favorites }
@@ -291,7 +314,7 @@ final class SyntheticHost: SidebarHost {
     func activate(_ id: SessionID) {}
 
     func place(of id: SessionID) -> SessionPlace? { places[id] }
-    func openFrame(at place: SessionPlace) {}
+    func openFrame(at place: SessionPlace, interactive: Bool) {}
 }
 
 /// The rename field drawn as layers, for a capture: the field is a view and a capture draws the card's layers. It holds

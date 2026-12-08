@@ -126,7 +126,7 @@ import Testing
         #expect(isClaude(app.manager.record(for: second)?.kind))
     }
 
-    @Test func aFavoriteAndAnOpenRequestOpenAShellInTheShownRoom() throws {
+    @Test func aPickedFolderAndAnOpenRequestOpenAShellInTheShownRoom() throws {
         let harness = try Harness()
         harness.manager.start()
         harness.manager.setRoom(.work)
@@ -136,7 +136,7 @@ import Testing
         sidebar.connect(host: harness.manager, lifts: nil, commands: CommandRegistry())
         let controller = try #require(sidebar.controller)
 
-        controller.open(.favorite("/src/atlas"))
+        harness.manager.requestLeaf(.shell, in: SessionPlace(worktree: favorite.worktree, repository: favorite.repository))
         let fromFavorite = try #require(harness.manager.canvas.active)
         #expect(isShell(harness.manager.record(for: fromFavorite)?.kind))
         #expect(harness.manager.record(for: fromFavorite)?.worktree == "/src/atlas")
@@ -156,7 +156,7 @@ import Testing
         let harness = try Harness()
         harness.manager.start()
         let host: any SidebarHost = harness.manager
-        host.openFrame(at: SessionPlace(worktree: "/src/harbor/.claude/worktrees/fix", repository: "/src/harbor"))
+        host.openFrame(at: SessionPlace(worktree: "/src/harbor/.claude/worktrees/fix", repository: "/src/harbor"), interactive: true)
         let id = try #require(harness.manager.canvas.active)
         #expect(isShell(harness.manager.record(for: id)?.kind))
     }

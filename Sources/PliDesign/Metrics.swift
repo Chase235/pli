@@ -39,12 +39,10 @@ public enum Metrics {
 
     public enum Sidebar {
         public static let padding: CGFloat = 16
-        public static let favoritePitch: CGFloat = 28
         public static let leafRow: CGFloat = 46
         public static let leafRowPitch: CGFloat = 48
         public static let folderRow: CGFloat = 34
         public static let memberIndent: CGFloat = 14
-        public static let worktreeRow: CGFloat = 24
         public static let rowRadius: CGFloat = 8
         public static let rowInset: CGFloat = 8
     }

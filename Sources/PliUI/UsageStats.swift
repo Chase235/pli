@@ -60,7 +60,9 @@ struct UsageStats: Sendable, Equatable {
                 if date >= recentStart, date <= through { recent[model, default: 0] += count }
             }
         }
-        let models = allTime.map { Model(id: $0.key, recent: recent[$0.key] ?? 0, allTime: $0.value) }
+        // A room on another provider can share a Claude login's folder, and its models are not Claude Code's to count.
+        // A Claude model reached through a cloud provider carries that provider's prefix, so the name is found anywhere.
+        let models = allTime.filter { $0.key.lowercased().contains("claude") }.map { Model(id: $0.key, recent: recent[$0.key] ?? 0, allTime: $0.value) }
             .sorted { ($0.recent, $0.allTime, $1.id) > ($1.recent, $1.allTime, $0.id) }
         var hours: [Int: Int] = [:]
         for (hour, count) in object["hourCounts"] as? [String: Int] ?? [:] {

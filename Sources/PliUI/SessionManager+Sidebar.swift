@@ -3,14 +3,12 @@ import PliDesign
 import PliProtocol
 import PliState
 
-extension Room {
-    public var other: Room { self == .work ? .personal : .work }
-
-    /// Work works in Day and Personal in Graphite, so the room on screen is never in doubt (SPEC 11.13).
-    public var appearance: Appearance { self == .work ? .day : .graphite }
-}
-
 extension SessionManager: SidebarHost {
+    /// Where the active frame works, which the New Frame list offers first.
+    var activePlace: SessionPlace? {
+        canvas.active.flatMap { record(for: $0) }.map { SessionPlace(worktree: $0.worktree, repository: $0.repository) }
+    }
+
     func setFavorites(_ favorites: [Favorite]) {
         guard favorites != self.favorites else { return }
         self.favorites = favorites
@@ -21,15 +19,15 @@ extension SessionManager: SidebarHost {
         record(for: id).map { SessionPlace(worktree: $0.worktree, repository: $0.repository) }
     }
 
-    func openFrame(at place: SessionPlace) {
-        openLeaf(.shell, in: place)
+    func openFrame(at place: SessionPlace, interactive: Bool = true) {
+        requestLeaf(.shell, in: place, interactive: interactive)
     }
 }
 
 extension SessionManager {
-    func roomName(_ room: Room) -> String { roomNames[room] ?? room.name }
+    func roomName(_ room: Room) -> String { roomNames[room] ?? RoomCatalog.name(of: room) }
 
     func renameRoom(_ room: Room, to name: String) {
-        setRoomName(name.isEmpty || name == room.name ? nil : name, for: room)
+        setRoomName(name.isEmpty || name == RoomCatalog.name(of: room) ? nil : name, for: room)
     }
 }

@@ -48,9 +48,6 @@ public struct TerminalPalette: Sendable, Hashable {
 
 extension Appearance {
     public var terminal: TerminalPalette {
-        switch self {
-        case .graphite: .graphite
-        case .day: .day
-        }
+        definition.terminal
     }
 }

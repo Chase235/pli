@@ -26,13 +26,18 @@ extension CanvasCapture {
         return entries
     }
 
-    /// The scene with the palette open on `query`, the selection on the top row.
+    /// The scene with the palette open on `query`, the selection on the top row. A card that reuses the palette's
+    /// gives its own header, hint and empty line.
     public func renderPalette(
-        over scene: CaptureScene, window: CGSize, entries: [PaletteEntry], query: String
+        over scene: CaptureScene, window: CGSize, entries: [PaletteEntry], query: String, header: String? = nil,
+        hint: String? = nil, empty: String? = nil
     ) throws(CaptureError) -> CGImage {
         let model = PaletteModel(entries: entries, recency: PaletteRecency())
         model.query = query
         let card = PaletteCardView(frame: .zero)
+        if let header { card.header.stringValue = header }
+        if let hint { card.field.hint = hint }
+        if let empty { card.rows.emptyText = empty }
         card.palette = appearance
         card.model = model
         card.field.stringValue = query

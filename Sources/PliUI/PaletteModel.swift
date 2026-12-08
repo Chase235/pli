@@ -21,10 +21,12 @@ public struct PaletteEntry: Identifiable {
     /// The target the action lands on, such as a frame's repository and worktree.
     public var detail: String?
     public var shortcut: KeyEquivalent?
+    /// Text at the row's right edge in the data face, where a shortcut would sit, such as a price.
+    public var trailing: String?
     public var run: @MainActor () -> Void
 
     public init(
-        id: String, kind: Kind, title: String, detail: String? = nil, shortcut: KeyEquivalent? = nil,
+        id: String, kind: Kind, title: String, detail: String? = nil, shortcut: KeyEquivalent? = nil, trailing: String? = nil,
         run: @escaping @MainActor () -> Void
     ) {
         self.id = id
@@ -32,6 +34,7 @@ public struct PaletteEntry: Identifiable {
         self.title = title
         self.detail = detail
         self.shortcut = shortcut
+        self.trailing = trailing
         self.run = run
     }
 

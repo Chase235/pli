@@ -33,9 +33,6 @@ public enum Motion {
 
     /// Day fades less than Graphite, so faded text still reads 4.5 to 1 in both.
     public static func inactiveScrim(_ appearance: Appearance) -> CGFloat {
-        switch appearance {
-        case .graphite: 0.48
-        case .day: 0.30
-        }
+        appearance.definition.inactiveScrim
     }
 }

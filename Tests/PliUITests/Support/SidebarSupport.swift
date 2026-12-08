@@ -11,7 +11,8 @@ import PliState
     var favorites: [Favorite] = []
     private(set) var room = Room.personal
     /// The hidden room's most urgent mark, as the session manager publishes it.
-    var otherRoom: Mark? { didSet { publish() } }
+    var waiting: [Room: Mark] = [:] { didSet { publish() } }
+    var running: [Room: Int] = [:] { didSet { publish() } }
     var sidebarHidden = false
     private(set) var folders = Folders()
     private(set) var summaries: [SessionSummary] = []
@@ -38,7 +39,7 @@ import PliState
                 id: item.id, number: item.number, repository: item.repository, worktree: item.worktree, isOnCanvas: item.isOnCanvas,
                 isActive: item.isActive, mark: item.mark, folder: folders.folder(holding: item.id)?.id, creationOrder: item.creationOrder)
         }
-        sessionsModel.publish(held, folders: folders, otherRoom: otherRoom)
+        sessionsModel.publish(held, folders: folders, waiting: waiting, running: running)
     }
 
     func setFavorites(_ favorites: [Favorite]) { self.favorites = favorites }
@@ -51,7 +52,7 @@ import PliState
     }
 
     private(set) var roomNames: [Room: String] = [:]
-    func roomName(_ room: Room) -> String { roomNames[room] ?? room.name }
+    func roomName(_ room: Room) -> String { roomNames[room] ?? RoomCatalog.name(of: room) }
     func renameRoom(_ room: Room, to name: String) {
         roomNames[room] = name.isEmpty ? nil : name
         publish()
@@ -71,7 +72,7 @@ import PliState
     func activate(_ id: SessionID) { activated.append(id) }
 
     func place(of id: SessionID) -> SessionPlace? { places[id] }
-    func openFrame(at place: SessionPlace) { opened.append(place) }
+    func openFrame(at place: SessionPlace, interactive: Bool) { opened.append(place) }
 }
 
 /// A canvas that records the lifts the sidebar asks for.

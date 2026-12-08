@@ -28,7 +28,7 @@ final class UsagePanelView: NSView, ScrimPanel {
         drawing.room = room
         drawing.roomName = roomName
         drawing.stats = stats
-        drawing.focused = .tab(.usage)
+        drawing.focused = UsageCardSpec.of(room).tabs.count > 1 ? .tab(.usage) : .done
         super.init(frame: CGRect(origin: .zero, size: geometry.size))
         wantsLayer = true
         cardView.card.setLevel(.overlay)
@@ -36,7 +36,7 @@ final class UsagePanelView: NSView, ScrimPanel {
         addSubview(cardView)
         cardView.card.content.addSublayer(layers)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("\(roomName ?? room.name) usage")
+        setAccessibilityLabel("\(roomName ?? RoomCatalog.name(of: room)) usage")
         refresh()
     }
 
@@ -81,9 +81,13 @@ final class UsagePanelView: NSView, ScrimPanel {
         refresh()
     }
 
+    private var tabs: [UsageTab] { UsageCardSpec.of(drawing.room).tabs }
+
     func activate(_ control: UsageCardControl) {
         switch control {
-        case .tab(let tab): choose(tab)
+        case .tab(let tab):
+            guard tabs.count > 1, tabs.contains(tab) else { return }
+            choose(tab)
         case .done: onClose?()
         }
     }
@@ -119,15 +123,14 @@ final class UsagePanelView: NSView, ScrimPanel {
 
     /// Two groups, the tabs and Done, so Tab and Shift-Tab both move to the other one.
     private func moveBetweenGroups() {
-        drawing.focused = drawing.focused == .done ? .tab(drawing.tab) : .done
+        drawing.focused = drawing.focused == .done && tabs.count > 1 ? .tab(drawing.tab) : .done
         refresh()
     }
 
     /// The arrows move along the tabs and choose as they go, as a segmented control does.
     private func step(_ delta: Int) {
-        guard case .tab = drawing.focused else { return }
-        let all = UsageTab.allCases
-        choose(all[min(max(0, drawing.tab.rawValue + delta), all.count - 1)])
+        guard case .tab = drawing.focused, let index = tabs.firstIndex(of: drawing.tab) else { return }
+        choose(tabs[min(max(0, index + delta), tabs.count - 1)])
     }
 
     // MARK: Accessibility
@@ -142,15 +145,19 @@ final class UsagePanelView: NSView, ScrimPanel {
             item.setAccessibilityFrameInParentSpace(CGRect(x: rect.minX, y: bounds.height - rect.maxY, width: rect.width, height: rect.height))
             return item
         }
-        let tabs = element(.radioGroup, "Usage views", geometry.tabs)
-        tabs.setAccessibilityChildren(UsageTab.allCases.map { tab in
-            let item = element(.radioButton, tab.title, geometry.tab(tab), control: .tab(tab))
-            item.setAccessibilityValue(tab == drawing.tab ? 1 : 0)
-            return item
-        })
-        elements = [tabs]
+        let card = UsageCardSpec.of(drawing.room)
+        elements = []
+        if card.tabs.count > 1 {
+            let group = element(.radioGroup, "Usage views", geometry.tabs)
+            group.setAccessibilityChildren(card.tabs.map { tab in
+                let item = element(.radioButton, tab.title, geometry.tab(tab), control: .tab(tab))
+                item.setAccessibilityValue(tab == drawing.tab ? 1 : 0)
+                return item
+            })
+            elements.append(group)
+        }
         if drawing.tab == .usage {
-            for (index, limit) in UsageCardText.limits(drawing.state, now: drawing.now).enumerated() {
+            for (index, limit) in UsageCardText.limits(drawing.state, now: drawing.now, rows: card.rows).enumerated() {
                 let words = [limit.name, limit.value, limit.detail].filter { !$0.isEmpty }.joined(separator: ", ")
                 elements.append(element(.staticText, words, geometry.limit(index)))
             }

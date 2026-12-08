@@ -33,5 +33,5 @@ protocol SidebarHost: AnyObject {
     func activate(_ id: SessionID)
     func place(of id: SessionID) -> SessionPlace?
     /// A favorite with no live session starts one (SPEC 11): a terminal session in the worktree.
-    func openFrame(at place: SessionPlace)
+    func openFrame(at place: SessionPlace, interactive: Bool)
 }

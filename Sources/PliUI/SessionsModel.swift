@@ -20,11 +20,14 @@ public struct SessionSummary: Hashable, Sendable, Identifiable {
     /// The frame's place among all of them by when it was made, which never changes while it lives. The sidebar orders
     /// its rows by it, so activating a frame never moves its row (SPEC 11). It reads as the number when none is given.
     public let creationOrder: Int
+    /// What the frame's room adds after its repository, such as the model it runs.
+    public let detail: String?
 
     public init(
         id: SessionID, number: Int, repository: String, worktree: String, isOnCanvas: Bool, isActive: Bool, mark: Mark,
-        folder: FolderID?, creationOrder: Int? = nil
+        folder: FolderID?, creationOrder: Int? = nil, detail: String? = nil
     ) {
+        self.detail = detail
         self.id = id
         self.number = number
         self.repository = repository
@@ -46,7 +49,10 @@ public final class SessionsModel {
     public private(set) var folders = Folders()
     /// The most urgent mark in the room not on screen, which its segment carries so a session that needs the owner
     /// never hides there (SPEC 11.13).
-    public private(set) var otherRoom: Mark?
+    /// Each hidden room's most urgent mark, for its segment of the switch (SPEC 11.13).
+    public private(set) var waiting: [Room: Mark] = [:]
+    /// How many of each room's frames have a session starting, connecting or live. A room with none has no entry.
+    public private(set) var running: [Room: Int] = [:]
     private var positions: [SessionID: Int] = [:]
     private let observers = Observers<SessionsModel>()
 
@@ -66,11 +72,12 @@ public final class SessionsModel {
         observers.add(handler)
     }
 
-    func publish(_ sessions: [SessionSummary], folders: Folders, otherRoom: Mark? = nil) {
-        guard sessions != self.sessions || folders != self.folders || otherRoom != self.otherRoom else { return }
+    func publish(_ sessions: [SessionSummary], folders: Folders, waiting: [Room: Mark] = [:], running: [Room: Int] = [:]) {
+        guard sessions != self.sessions || folders != self.folders || waiting != self.waiting || running != self.running else { return }
         self.sessions = sessions
         self.folders = folders
-        self.otherRoom = otherRoom
+        self.waiting = waiting
+        self.running = running
         positions = Dictionary(uniqueKeysWithValues: sessions.enumerated().map { ($0.element.id, $0.offset) })
         observers.notify(self)
     }

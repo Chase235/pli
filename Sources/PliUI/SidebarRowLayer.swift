@@ -22,7 +22,9 @@ struct SidebarDrawing {
     var renaming: SidebarRename?
     var scale: CGFloat = 2
     /// The most urgent mark in the hidden room, on its segment of the switch (SPEC 11.13).
-    var otherRoomMark: Mark?
+    var waiting: [Room: Mark] = [:]
+    /// How many of each room's frames have a running session, for a navigator that counts them.
+    var running: [Room: Int] = [:]
     /// What each room's segment says: the owner's name for it, or its own.
     var roomNames: [Room: String] = [:]
 }
@@ -76,10 +78,6 @@ final class SidebarRowLayer: QuietLayer {
         outline.frame = fill.frame
         var markState: (Mark, CGFloat, CGFloat)?
         switch row.content {
-        case .favorite(let label):
-            showBand(.rowHover, if: drawing.hoveredRow == row.id, tokens: tokens)
-            style(title, label, Fonts.name, tokens[.textDim], drawing)
-            title.place(x: inset, centerY: size.height / 2, width: size.width - 2 * inset)
         case .folder(let heading, let total, let isOpen, let rolled):
             drawFolder(heading, total, isOpen, rolled, id: row.id, size: size, drawing: drawing, markState: &markState)
         case .frame(let summary, let indented):
@@ -180,7 +178,14 @@ final class SidebarRowLayer: QuietLayer {
         style(title, summary.worktree, Fonts.name, tokens[summary.isOnCanvas ? .text : faint], drawing)
         title.place(x: textX, centerY: sidebar.firstLine, width: size.width - inset - numberWidth - sidebar.nameGap - textX)
         detail.isHidden = false
-        style(detail, "\(summary.repository) \u{B7} \(summary.mark.stateWord)", Fonts.data, tokens[summary.isActive ? .textDim : faint], drawing)
+        style(detail, Self.secondLine(summary), Fonts.data, tokens[summary.isActive ? .textDim : faint], drawing)
         detail.place(x: textX, centerY: sidebar.secondLine, width: size.width - inset - textX)
+    }
+}
+
+extension SidebarRowLayer {
+    /// A frame row's second line: its repository, its room's detail when there is one, and its state.
+    static func secondLine(_ summary: SessionSummary) -> String {
+        ([summary.repository] + [summary.detail].compactMap(\.self) + [summary.mark.stateWord]).joined(separator: " \u{B7} ")
     }
 }

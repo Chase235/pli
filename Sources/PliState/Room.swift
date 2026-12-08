@@ -1,47 +1,48 @@
 import Foundation
 
-/// The two Claude logins pli runs, each a room with its own canvas, frame list, palette and gauges (SPEC 11.13).
-/// A session belongs to the room it opened in for its whole life. The owner may rename either; these are the names
-/// until he does.
-public enum Room: String, Codable, Hashable, Sendable, CaseIterable {
-    case work
-    case personal
+/// A Claude login pli runs, each a room with its own canvas, frame list, palette and gauges (SPEC 11.13). A session
+/// belongs to the room it opened in for its whole life. Which rooms a build offers, and what each is called, is the
+/// room catalog's; a room is only its id, so a record keeps a room this build does not offer.
+public struct Room: Hashable, Codable, Sendable, CustomStringConvertible {
+    public let id: String
 
-    public var name: String {
-        switch self {
-        case .work: "Work"
-        case .personal: "Personal"
-        }
-    }
+    public init(_ id: String) { self.id = id }
+
+    public static let work = Room("work")
+    public static let personal = Room("personal")
+
+    public var description: String { id }
 
     /// The defaults key naming Work's login folder, under the home folder or absolute.
     public static let workLoginFolderKey = "workLoginFolder"
 
-    /// The config folder Claude Code takes this room's login, settings and history from, or nil for its default,
-    /// `~/.claude`. Work's is `~/.claude-work` until the setting names another.
-    public func loginFolder(_ defaults: UserDefaults = .standard) -> String? {
-        switch self {
-        case .personal: return nil
-        case .work:
-            let set = defaults.string(forKey: Self.workLoginFolderKey)?.trimmingCharacters(in: .whitespaces) ?? ""
-            return set.isEmpty ? ".claude-work" : set
-        }
+    /// Work's config folder: `~/.claude-work` until the setting names another.
+    public static func workLoginFolder(_ defaults: UserDefaults = .standard) -> String {
+        let set = defaults.string(forKey: workLoginFolderKey)?.trimmingCharacters(in: .whitespaces) ?? ""
+        return set.isEmpty ? ".claude-work" : set
     }
 
-    /// The login folder as a path: one the setting gives absolute stays as it is, and the rest sit under `home`.
-    public func loginDirectory(home: String, _ defaults: UserDefaults = .standard) -> String? {
-        loginFolder(defaults).map { $0.hasPrefix("/") ? $0 : home + "/" + $0 }
+    /// A folder as a path: one given absolute stays as it is, and the rest sit under `home`.
+    public static func directory(_ folder: String, home: String) -> String {
+        folder.hasPrefix("/") ? folder : home + "/" + folder
     }
 
-    /// A value this build does not name reads through the decoder's aliases, which carry rooms an earlier build saved
-    /// under other names.
+    /// A value an earlier build saved under another name reads through the decoder's aliases.
     public init(from decoder: any Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
-        let aliases = decoder.userInfo[.roomAliases] as? [String: String]
-        guard let room = Room(rawValue: raw) ?? aliases?[raw].flatMap(Room.init(rawValue:)) else {
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "unknown room"))
+        guard !raw.isEmpty else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "empty room"))
         }
-        self = room
+        let aliases = decoder.userInfo[.roomAliases] as? [String: String]
+        id = aliases?[raw] ?? Self.retired[raw] ?? raw
+    }
+
+    /// Rooms pli once offered and no longer does, read as the room that took their frames.
+    static let retired = ["scraps": "personal"]
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(id)
     }
 }
 

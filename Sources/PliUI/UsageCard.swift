@@ -15,6 +15,44 @@ enum UsageTab: Int, CaseIterable, Hashable {
     }
 }
 
+/// What a room's usage card shows (SPEC 11.14): its tabs, its limit rows, and a heading for the reading's breakdown,
+/// which takes the extra-usage line's place.
+struct UsageCardSpec: Equatable, Sendable {
+    enum Window: Sendable {
+        case session, week, fable
+
+        func of(_ reading: UsageReading) -> UsageReading.Window? {
+            switch self {
+            case .session: reading.session
+            case .week: reading.week
+            case .fable: reading.fable
+            }
+        }
+    }
+
+    struct Row: Equatable, Sendable {
+        let name: String
+        let window: Window
+        let absent: String
+    }
+
+    let tabs: [UsageTab]
+    let rows: [Row]
+    let breakdown: String?
+
+    static let claude = UsageCardSpec(
+        tabs: UsageTab.allCases,
+        rows: [
+            Row(name: "Current session", window: .session, absent: "No session limit"),
+            Row(name: "All models this week", window: .week, absent: UsageCardText.missing),
+            Row(name: "Fable this week", window: .fable, absent: UsageCardText.missing),
+        ],
+        breakdown: nil)
+
+    /// The card of the room it opens for.
+    @MainActor static func of(_ room: Room) -> UsageCardSpec { RoomCatalog.spec(room)?.dials.card ?? .claude }
+}
+
 enum UsageCardControl: Hashable {
     case tab(UsageTab)
     case done
@@ -54,34 +92,71 @@ enum UsageCardText {
         return first.uppercased() + type.dropFirst() + " plan"
     }
 
+    /// When the reading was taken, in the owner's clock, with its day when it was not taken today, for the card's foot.
+    static func updatedText(
+        _ date: Date, now: Date, locale: Locale = .autoupdatingCurrent, calendar: Calendar = .autoupdatingCurrent
+    ) -> String {
+        let time = UsageCardText.time(date, locale: locale, calendar: calendar)
+        guard !calendar.isDate(date, inSameDayAs: now) else { return "updated " + time }
+        return "updated " + UsageCardText.day(date, locale: locale, calendar: calendar) + " " + time
+    }
+
+    /// The `j` skeleton keeps the owner's clock: "Sat 4:59 PM" on a 12-hour Mac, "Sat 16:59" on a 24-hour one.
+    static func resetText(
+        _ date: Date, showsDay: Bool = true, showsDate: Bool = false, locale: Locale = .autoupdatingCurrent,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.setLocalizedDateFormatFromTemplate(!showsDay ? "jmm" : showsDate ? "MMMdjmm" : "EEEjmm")
+        return "resets " + formatter.string(from: date)
+    }
+
     static func foot(_ drawing: UsageCardDrawing, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> String {
         var parts: [String] = []
         if case .reading(let reading) = drawing.state, let plan = plan(reading.plan) { parts.append(plan) }
         if drawing.tab == .usage {
-            parts.append(drawing.readAt.map { UsageGauges.updatedText($0, now: drawing.now, locale: locale, calendar: calendar) } ?? "not updated yet")
+            parts.append(drawing.readAt.map { updatedText($0, now: drawing.now, locale: locale, calendar: calendar) } ?? "not updated yet")
         } else if let stats = drawing.stats {
             parts.append("through " + day(stats.through, locale: locale, calendar: calendar))
         }
         return parts.joined(separator: " · ")
     }
 
-    static func limits(_ state: UsageMonitor.State, now: Date, locale: Locale = .autoupdatingCurrent) -> [Limit] {
-        let names = ["Current session", "All models this week", "Fable this week"]
+    static func limits(
+        _ state: UsageMonitor.State, now: Date, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .autoupdatingCurrent,
+        rows: [UsageCardSpec.Row] = UsageCardSpec.claude.rows
+    ) -> [Limit] {
         guard case .reading(let reading) = state else {
             let value = state == .none ? missing : ""
-            return names.map { Limit(name: $0, value: value, detail: "") }
+            return rows.map { Limit(name: $0.name, value: value, detail: "") }
         }
-        func limit(_ name: String, _ window: UsageReading.Window?, absent: String) -> Limit {
-            guard let window else { return Limit(name: name, value: absent, detail: "", hasBar: absent == missing) }
-            let reset = UsageGauges.resetText(window.resetsAt, locale: locale)
+        return rows.map { row in
+            guard let window = row.window.of(reading) else {
+                return Limit(name: row.name, value: row.absent, detail: "", hasBar: row.absent == missing)
+            }
+            // A window longer than a week names its date, and a daily one its time; a week's keeps its weekday.
+            let daily = reading.resetsDaily && row.window == .fable
+            let reset = resetText(
+                window.resetsAt, showsDay: !daily, showsDate: window.length > UsageReading.window, locale: locale, timeZone: timeZone)
             return Limit(
-                name: name, value: "\(Int((window.used * 100).rounded()))% used", detail: reset.prefix(1).uppercased() + reset.dropFirst(),
-                used: window.used, elapsed: window.elapsed(at: now))
+                name: row.name, value: window.caption ?? "\(Int((window.used * 100).rounded()))% used",
+                detail: reset.prefix(1).uppercased() + reset.dropFirst(), used: window.used, elapsed: window.elapsed(at: now))
         }
-        return [
-            limit(names[0], reading.session, absent: "No session limit"), limit(names[1], reading.week, absent: missing),
-            limit(names[2], reading.fable, absent: missing),
-        ]
+    }
+
+    /// The reading's three largest parts, each named by the last part of its id.
+    static func breakdown(_ state: UsageMonitor.State) -> String {
+        switch state {
+        case .waiting: return ""
+        case .none: return missing
+        case .reading(let reading):
+            guard !reading.breakdown.isEmpty else { return "Nothing yet" }
+            return reading.breakdown.prefix(3).map { share in
+                (share.name.split(separator: "/").last.map(String.init) ?? share.name) + " " + share.value
+            }.joined(separator: " · ")
+        }
     }
 
     /// Nil hides the section: a reading that says nothing about extra usage has nothing to show there.

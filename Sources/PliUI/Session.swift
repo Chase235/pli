@@ -13,6 +13,8 @@ enum SessionFailure: Error, Hashable, Sendable {
     case helperExited(ProcessExit)
     case wrongSession(SessionID)
     case mirror(MirrorFault)
+    /// The frame's room would not start it, for the reason given.
+    case refused(String)
 }
 
 /// Where a session's helper stands. `dormant` has no helper and starts one only when its leaf is opened.
@@ -83,6 +85,7 @@ final class Session {
     }
 
     var isConnected: Bool { status == .live || status == .connecting }
+    var isRunning: Bool { status == .starting || isConnected }
 }
 
 /// Starts helpers on the IO queue: installs the bundled binary once, checks the runtime folder, then spawns.

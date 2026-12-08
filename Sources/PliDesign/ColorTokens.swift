@@ -105,9 +105,6 @@ public enum ColorToken: String, Sendable, CaseIterable {
 
 extension Appearance {
     public var colors: ColorTokens {
-        switch self {
-        case .graphite: .graphite
-        case .day: .day
-        }
+        definition.colors
     }
 }

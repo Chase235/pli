@@ -177,7 +177,7 @@ import Testing
             let monitor = monitor
             presenter = UsagePresenter(
                 host: host, commands: registry, appearance: appearance,
-                source: { UsagePresenter.Source(room: .personal, roomName: Room.personal.name, monitor: monitor, configFolder: "/nonexistent") },
+                source: { UsagePresenter.Source(room: .personal, roomName: RoomCatalog.name(of: .personal), monitor: monitor, configFolder: "/nonexistent") },
                 restoreFocus: { [unowned self] in restored += 1 })
             registry.register(Command(.usage, title: "Show Usage", group: .paletteOnly) { [unowned self] in presenter.toggle() })
             registry.register(Command(.newFrame, title: "New Frame", group: .newFrames) { [unowned self] in ran.append(.newFrame) })

@@ -358,7 +358,7 @@ import Testing
         #expect(stage.fake.renames.isEmpty)
     }
 
-    @Test(arguments: [CommandID.toggleSidebar, .settings, .commandPalette, .quit, .quitAndEndSessions, .switchSidebarView])
+    @Test(arguments: [CommandID.toggleSidebar, .settings, .commandPalette, .quit, .quitAndEndSessions, .switchSidebarView, .selectRoom(2)])
     func aCommandThatPutsSomethingOverTheSidebarCancelsTheEdit(_ command: CommandID) {
         let stage = SidebarStage(frames())
         defer { stage.close() }

@@ -90,46 +90,13 @@ import Testing
 }
 
 @MainActor @Suite struct SidebarFavoritesTests {
-    @Test func favoritesListAboveTheSwitchAsRepositoryAndWorktree() {
-        let stage = SidebarStage(frames(), favorites: [
-            Favorite(worktree: "/src/atlas", repository: "/src/atlas"),
-            Favorite(worktree: "/src/atlas/.claude/worktrees/fix", repository: "/src/atlas"),
-        ])
+    @Test func theSidebarListsNoFavoritesAndOpensOnItsHeader() {
+        let stage = SidebarStage(frames(), favorites: [Favorite(worktree: "/src/atlas", repository: "/src/atlas")])
         defer { stage.close() }
-        let rows = stage.controller.favoriteRows
-        #expect(rows.map(\.content) == [.favorite(label: "atlas / main"), .favorite(label: "atlas / fix")])
-        let first = stage.controller.rect(of: rows[0].id)
-        let second = stage.controller.rect(of: rows[1].id)
-        #expect(second?.minY == (first?.minY ?? 0) + Metrics.Sidebar.favoritePitch)
-        #expect((second?.maxY ?? 0) < stage.controller.layout.switchFrame.minY)
-    }
-
-    @Test func noFavoritesShowsOneDimLineNamingTheKey() {
-        let stage = SidebarStage(frames())
-        defer { stage.close() }
-        #expect(stage.controller.favoriteRows.isEmpty)
-        #expect(stage.controller.layout.frames[.favoritesEmpty] != nil)
+        #expect(stage.controller.layout.headerFrame.minY == Metrics.Sidebar.padding, "the list starts at the switch")
+        #expect(stage.controller.layout.order.allSatisfy { if case .frame = $0 { true } else { false } })
         let layers = stage.view.listLayer.body.sublayers?.compactMap { $0 as? TextLayer } ?? []
-        #expect(layers.contains { $0.text == "Cmd-D pins a worktree" && !$0.isHidden })
-    }
-
-    @Test func aFavoriteWithALiveFrameActivatesTheLowestNumberedOne() {
-        let stage = SidebarStage(frames(), favorites: [Favorite(worktree: place("fix").worktree, repository: place("fix").repository)])
-        defer { stage.close() }
-        let ids = stage.fake.summaries.map(\.id)
-        stage.fake.places[ids[2]] = place("fix")
-        stage.fake.places[ids[1]] = place("fix")
-        stage.click(.favorite(place("fix").worktree))
-        #expect(stage.fake.activated == [ids[1]])
-        #expect(stage.fake.opened.isEmpty)
-    }
-
-    @Test func aFavoriteWithNoLiveFrameStartsOne() {
-        let stage = SidebarStage(frames(), favorites: [Favorite(worktree: place("fresh").worktree, repository: place("fresh").repository)])
-        defer { stage.close() }
-        stage.click(.favorite(place("fresh").worktree))
-        #expect(stage.fake.opened == [place("fresh")])
-        #expect(stage.fake.activated.isEmpty)
+        #expect(!layers.contains { $0.text == "Favorites" || $0.text == "Cmd-D pins a worktree" })
     }
 
     @Test func pinningAddsAFavoriteAndPinningAgainRemovesIt() {
@@ -139,7 +106,6 @@ import Testing
         stage.fake.places[id] = place("pricing")
         stage.controller.togglePin(of: .frame(id))
         #expect(stage.fake.favorites == [Favorite(worktree: place("pricing").worktree, repository: place("pricing").repository)])
-        #expect(stage.controller.favoriteRows.count == 1)
         stage.controller.togglePin(of: .frame(id))
         #expect(stage.fake.favorites.isEmpty)
     }
@@ -173,24 +139,19 @@ import Testing
         let again = SidebarStage(host: relaunched.manager)
         defer { again.close() }
         #expect(again.controller.choice == .work)
-        #expect(again.controller.favoriteRows.map(\.content) == [.favorite(label: "atlas / fix")])
+        #expect(relaunched.manager.favorites == [Favorite(worktree: "/src/atlas/.claude/worktrees/fix", repository: "/src/atlas")])
     }
 }
 
 @MainActor @Suite struct SidebarKeyboardTests {
-    @Test func downAndUpWalkTheFavoritesThenTheList() {
-        let stage = SidebarStage(
-            frames(), favorites: [Favorite(worktree: "/src/atlas", repository: "/src/atlas")])
+    @Test func downAndUpWalkTheList() {
+        let stage = SidebarStage(frames(), favorites: [Favorite(worktree: "/src/atlas", repository: "/src/atlas")])
         defer { stage.close() }
         let ids = stage.fake.summaries.map(\.id)
         stage.controller.moveFocus(by: 1)
-        #expect(stage.controller.focused == .favorite("/src/atlas"))
-        stage.controller.moveFocus(by: 1)
-        #expect(stage.controller.focused == .frame(ids[0]))
+        #expect(stage.controller.focused == .frame(ids[0]), "a favorite is no row")
         stage.controller.moveFocus(by: -1)
-        #expect(stage.controller.focused == .favorite("/src/atlas"))
-        stage.controller.moveFocus(by: -1)
-        #expect(stage.controller.focused == .favorite("/src/atlas"), "the first row stops")
+        #expect(stage.controller.focused == .frame(ids[0]), "the first row stops")
         for _ in 0..<20 { stage.controller.moveFocus(by: 1) }
         #expect(stage.controller.focused == .frame(ids[4]), "the last row stops")
     }

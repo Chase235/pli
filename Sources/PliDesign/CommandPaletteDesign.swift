@@ -36,9 +36,6 @@ extension Appearance {
     /// The fill under the palette's selected row. Everything on it takes `text`, which reads 9.2 to 1 in Graphite
     /// and 8.5 to 1 in Day, and it parts from the overlay fill by 1.39 to 1 in both.
     public var paletteSelection: ColorToken {
-        switch self {
-        case .graphite: .hairlineActive
-        case .day: .hairline
-        }
+        definition.paletteSelection
     }
 }

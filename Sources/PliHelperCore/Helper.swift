@@ -199,7 +199,8 @@ public final class Helper {
         let shell = ShellResolver.resolve(environment: options.environment)
         let request = PTYRequest(
             executable: shell, arguments: LoginCommand.arguments(for: spec, shell: shell),
-            environment: ChildEnvironment.build(from: options.environment, session: spec.session, socket: files.socket, shell: shell),
+            environment: ChildEnvironment.build(
+                from: options.environment, session: spec.session, socket: files.socket, shell: shell, held: spec.held),
             directory: spec.worktree, size: Self.initialSize(spec.size))
         do {
             let child = try PTY.spawn(request)

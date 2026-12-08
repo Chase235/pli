@@ -166,16 +166,6 @@ private func filled(_ layer: SidebarRowLayer?, _ token: ColorToken, in appearanc
 
     // MARK: Every row that answers a click
 
-    @Test func aFavoriteRowTakesTheBand() {
-        let stage = stage()
-        defer { stage.close() }
-        let id = SidebarRowID.favorite("/src/atlas")
-        enter(id, stage)
-        #expect(filled(stage.rowLayer(id), .rowHover))
-        leave(id, stage)
-        #expect(!filled(stage.rowLayer(id), .rowHover))
-    }
-
     @Test func aFolderRowKeepsItsOwnBandAndStillLiftsItsFrames() {
         let stage = stage()
         defer { stage.close() }
@@ -194,7 +184,7 @@ private func filled(_ layer: SidebarRowLayer?, _ token: ColorToken, in appearanc
     @Test func everyRowThatHoversTracksEntersAndExitsOverItsVisibleRectOnly() throws {
         let stage = stage()
         defer { stage.close() }
-        let ids = stage.fake.summaries.map { SidebarRowID.frame($0.id) } + [.favorite("/src/atlas")]
+        let ids = stage.fake.summaries.map { SidebarRowID.frame($0.id) }
         for id in ids {
             let view = try #require(stage.view.list.rowView(id))
             view.updateTrackingAreas()

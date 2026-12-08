@@ -21,34 +21,53 @@ import Testing
     }
 
     @Test func aDialKeepsItsSizeUntilTheCardRunsShort() {
-        #expect(Gauge.diameter(cardWidth: 240) == 92)
-        #expect(Gauge.diameter(cardWidth: 228) == 92)
-        #expect(Gauge.diameter(cardWidth: 216) == 86)
-        #expect(Gauge.diameter(cardWidth: 200) == 78)
+        #expect(Gauge.diameter(cardWidth: 240) == 84)
+        #expect(Gauge.diameter(cardWidth: 228) == 84)
+        #expect(Gauge.diameter(cardWidth: 216) == 78)
+        #expect(Gauge.diameter(cardWidth: 200) == 70)
     }
 
     @Test func aWiderCardGrowsTheDialsJustShortOfTheirShare() {
-        #expect(Gauge.diameter(cardWidth: 260) == 95, "the 14 inch display at full screen")
-        #expect(Gauge.diameter(cardWidth: 371) == 148, "a display 2560 points wide")
-        #expect(Gauge.diameter(cardWidth: 437) == 172, "and no larger than 172")
-        #expect(Gauge.diameter(cardWidth: 600) == 172)
-    }
-
-    @Test func theResetLineClearsTheDialByAGapThatGrowsWithIt() {
-        #expect(Gauge.resetBaseline(92) == Gauge.cell(92) + 16 + 8)
-        #expect(Gauge.resetBaseline(172) == Gauge.cell(172) + 16 * Gauge.growth(172) + 8)
-        #expect(Gauge.updatedBaseline(172) == Gauge.resetBaseline(172) + 14, "the caption lines keep their size")
+        #expect(Gauge.diameter(cardWidth: 260) == 87, "the 14 inch display at full screen")
+        #expect(Gauge.diameter(cardWidth: 371) == 135, "a display 2560 points wide")
+        #expect(Gauge.diameter(cardWidth: 437) == 157, "and no larger than 157")
+        #expect(Gauge.diameter(cardWidth: 600) == 157)
     }
 
     @Test func strokesAndTypeGrowWithTheDialAndNeverShrink() {
-        #expect(Gauge.growth(92) == 1 && Gauge.growth(78) == 1)
-        #expect(abs(Gauge.growth(172) - 172.0 / 92.0) < 1e-9)
+        #expect(Gauge.growth(84) == 1 && Gauge.growth(70) == 1)
+        #expect(Gauge.growth(168) == 2)
     }
 
-    @Test func theBandHoldsTheCellTheGapTheResetLineAndTheUpdatedLine() {
-        #expect(Gauge.updatedBaseline(92) == Gauge.resetBaseline(92) + 14)
-        #expect(Gauge.band(92) == CGFloat(70 + 16 + 8 + 14 + 3))
-        #expect(Gauge.cell(46) == 35)
+    @Test func theDialsSitTwentyTwoPointsApartAndTheBandIsTheirHeight() {
+        #expect(Gauge.band(84) == 84 && Gauge.band(70) == 70)
+        #expect(Gauge.gap == 22)
+        #expect(Gauge.pairWidth(84) == 190)
+        #expect(Gauge.pairWidth(70) == 162, "a shrunk pair keeps its gap")
+        #expect(Gauge.pairWidth(168) == 380, "a grown pair grows its gap with it")
+    }
+
+    @Test func eachFaceSitsBehindItsRingWithAShadeFromAboveAndALiftAtItsFoot() {
+        let light = Gauge.faceDepth(dark: false), dark = Gauge.faceDepth(dark: true)
+        #expect(light.shade.offsetY == 2.5 && light.shade.blur == 7 && light.shade.alpha == 0.26)
+        #expect(light.lift.offsetY == -1 && light.lift.blur == 2 && light.lift.alpha == 0.5)
+        #expect(dark.shade.alpha == 0.6 && dark.lift.alpha == 0.06, "a dark face takes a deeper shade and a fainter lift")
+    }
+
+    @Test func majorsMarkEveryTenthAndTheLastFifthIsTheLimits() {
+        #expect(Gauge.majors == [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1])
+        #expect(Gauge.minors == [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95])
+        #expect(Gauge.limitFrom == 0.8)
+    }
+
+    @Test func theLabelAndTheReadingSitInTheGapTheNeedleNeverCrosses() {
+        // At zero and at full the needle lies 30 degrees below the horizontal, so a line `drop` below the hub meets it
+        // `drop` / tan(30) out to either side. SF Pro's capitals stand 0.36 of the size above their centre line.
+        let reach = { (drop: CGFloat) in drop / tan(CGFloat.pi / 6) }
+        let labelTop = Gauge.labelDrop - 0.36 * Gauge.label
+        #expect(reach(labelTop) > 16.5, "five capitals at 8.5 pt with 10 percent tracking")
+        #expect(reach(Gauge.readingDrop - 0.36 * Gauge.numeral) > Gauge.readingWidth / 2)
+        #expect(labelTop > Gauge.needleTail, "the tail clears the label when the needle stands at half")
     }
 
     @Test(arguments: [

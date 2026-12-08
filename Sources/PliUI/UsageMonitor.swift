@@ -1,7 +1,8 @@
 import Foundation
 import PliGit
 
-/// SPEC 11.12 sets when the gauges ask: at start, after a frame finishes a reply, and on a slow period. Two asks never
+/// SPEC 11.12 sets when the gauges ask: at start, after a frame finishes a reply, and on a slow period, or, for a room
+/// with no period, when it shows instead of at start and on the period. Two asks never
 /// fall inside `spacing`, and a reply that lands inside it waits for the spacing to pass instead of being dropped. A
 /// failed ask holds the next one for `backoff`, which doubles to `longestBackoff`: the usage endpoint answers 429 when a
 /// login asks too often, and every Claude Code session on that login shares its limit with pli.
@@ -21,7 +22,7 @@ final class UsageMonitor {
     private let fetch: Fetch
     private let clock: @Sendable () -> Date
     private let spacing: Duration
-    private let period: Duration
+    private let period: Duration?
     private let firstBackoff: Duration
     private let longestBackoff: Duration
     private(set) var backoff: Duration
@@ -33,7 +34,7 @@ final class UsageMonitor {
     private var lastAsked: ContinuousClock.Instant?
 
     init(
-        fetch: @escaping Fetch, spacing: Duration = .seconds(300), period: Duration = .seconds(900),
+        fetch: @escaping Fetch, spacing: Duration = .seconds(300), period: Duration? = .seconds(900),
         backoff: Duration = .seconds(900), longestBackoff: Duration = .seconds(3600), clock: @escaping @Sendable () -> Date = Date.init
     ) {
         self.fetch = fetch
@@ -47,15 +48,24 @@ final class UsageMonitor {
 
     func observe(_ handler: @escaping @MainActor (State) -> Void) -> Observation { changes.add(handler) }
 
+    /// A monitor with no period never asks while its room is out of sight; ``shown()`` asks for it.
     func start() {
+        guard let period else { return }
         refresh()
-        let period = period
         ticking = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: period)
                 self?.refresh()
             }
         }
+    }
+
+    var isTicking: Bool { ticking != nil }
+
+    /// Its room came on screen. A monitor with no period asks now, within the spacing; one with a period leaves it to
+    /// the period.
+    func shown() {
+        if period == nil { refresh() }
     }
 
     func stop() {

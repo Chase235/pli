@@ -3,11 +3,12 @@ import CoreGraphics
 /// The spacing inside the sidebar card that SPEC 15.3 leaves open, measured from the round 5 renders of the Frames
 /// view at 2x. SPEC 15.3 names the rest: the padding, the row heights and pitches, the radii and the indent.
 extension Metrics.Sidebar {
-    /// The "Favorites" label's line, from the card's padding down. Its text centers 9 pt below the padding.
+    /// A label's line over the list, such as the Frames label's, from the card's padding down. Its text centers 9 pt
+    /// below the padding.
     public static let labelRow: CGFloat = 18
-    /// From the label's line to the first favorite.
+    /// From a label's line to the first row under it.
     public static let labelGap: CGFloat = 6
-    /// From the favorites to the view switch, and from the last folder to the loose frames.
+    /// From the last folder to the loose frames.
     public static let sectionGap: CGFloat = 14
     /// From the view switch down to the list.
     public static let listGap: CGFloat = 16

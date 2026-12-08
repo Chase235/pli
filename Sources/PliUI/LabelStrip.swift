@@ -142,8 +142,13 @@ final class LabelStrip {
         return (font.ascender - font.descender + font.leading).rounded(.up)
     }
 
+    /// What the frame's room adds after its name, such as the model it runs.
+    var detail: String? {
+        didSet { if detail != oldValue { drawName() } }
+    }
+
     private func drawName() {
-        draw(nameLayer, text: name, token: .textDim)
+        draw(nameLayer, text: [name, detail].compactMap(\.self).joined(separator: " \u{B7} "), token: .textDim)
     }
 
     private func drawNumber() {

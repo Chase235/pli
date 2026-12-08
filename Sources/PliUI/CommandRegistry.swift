@@ -73,6 +73,7 @@ public struct MenuGroup: Hashable, Sendable {
     public static let clipboard = MenuGroup(.edit, section: 10)
     public static let find = MenuGroup(.edit, section: 20)
     public static let sidebar = MenuGroup(.view, section: 10)
+    public static let rooms = MenuGroup(.view, section: 15)
     public static let fontSize = MenuGroup(.view, section: 20)
 }
 
@@ -216,5 +217,10 @@ extension CommandID {
     /// Cmd-1 to Cmd-9.
     public static func selectFrame(_ number: Int) -> CommandID {
         CommandID(rawValue: "frame.select.\(number)")
+    }
+
+    /// Room N in the switch's order, on Cmd-Option-N.
+    public static func selectRoom(_ number: Int) -> CommandID {
+        CommandID(rawValue: "room.select.\(number)")
     }
 }

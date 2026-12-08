@@ -5,6 +5,7 @@ import PliUI
 // Every pli socket and pipe already refuses SIGPIPE; this keeps any other writer from ending the app.
 signal(SIGPIPE, SIG_IGN)
 let application = NSApplication.shared
+Edition.prepare()
 let controller: AppController
 do {
     controller = try AppController.launching(arguments: CommandLine.arguments)
@@ -12,6 +13,7 @@ do {
     FileHandle.standardError.write(Data("pli: \(error)\n".utf8))
     exit(64)
 }
+Edition.install(into: controller)
 application.delegate = controller
 application.setActivationPolicy(controller.isSmokeRun ? .prohibited : .regular)
 let updates = Updates(quit: { controller.quitForUpdate() })

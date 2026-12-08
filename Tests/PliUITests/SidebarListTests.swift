@@ -139,26 +139,14 @@ func summary(
 @MainActor @Suite struct SidebarLayoutTests {
     private let width: CGFloat = 260
 
-    private func layout(_ favorites: Int, _ list: [SidebarRow]) -> SidebarLayout {
-        let favs = (0..<favorites).map { SidebarRow(id: .favorite("/f/\($0)"), content: .favorite(label: "atlas / \($0)")) }
-        return SidebarLayout(width: width, favorites: favs, list: list)
+    private func layout(_ list: [SidebarRow]) -> SidebarLayout {
+        SidebarLayout(width: width, list: list)
     }
 
-    @Test func theHeaderStacksTheLabelTheFavoritesAndTheSwitch() {
-        let l = layout(2, [])
-        let sidebar = Metrics.Sidebar.self
-        #expect(l.label == CGRect(x: 16, y: 16, width: width - 32, height: sidebar.labelRow))
-        let first = l.frames[.favorite("/f/0")]
-        #expect(first == CGRect(x: 8, y: 40, width: width - 16, height: sidebar.favoritePitch))
-        #expect(l.frames[.favorite("/f/1")]?.minY == 40 + sidebar.favoritePitch)
-        #expect(l.switchFrame == CGRect(x: 16, y: 110, width: width - 32, height: Metrics.ViewSwitch.height))
-        #expect(l.listTop == 156)
-    }
-
-    @Test func noFavoritesLeavesOneDimLineNamingTheKey() {
-        let l = layout(0, [])
-        #expect(l.frames[.favoritesEmpty]?.height == Metrics.Sidebar.favoritePitch)
-        #expect(l.switchFrame.minY == 40 + Metrics.Sidebar.favoritePitch + Metrics.Sidebar.sectionGap)
+    @Test func theSwitchSitsAtTheCardsPaddingOverTheList() {
+        let l = layout([])
+        #expect(l.switchFrame == CGRect(x: 16, y: 16, width: width - 32, height: Metrics.ViewSwitch.height))
+        #expect(l.listTop == 16 + Metrics.ViewSwitch.height + Metrics.Sidebar.listGap)
     }
 
     @Test func framesFollowTheReferenceRenderRowForRow() {
@@ -169,23 +157,24 @@ func summary(
         held.apply(.create(tooling, name: "Tooling", holding: [d.id]))
         held.apply(.collapse(tooling))
         let rows = FramesList.rows(sessions: [e, a, b, c, d], folders: held)
-        let l = layout(2, rows)
-        // From the round 5 render: the folder band at 156, members on a 48 pitch from 194, Tooling 8 below the last
-        // member's pitch, and the loose frame 14 below Tooling's tail.
-        #expect(l.frames[.folder(work)]?.minY == 156)
+        let l = layout(rows)
+        let top = l.listTop
+        // From the round 5 render, measured from the list's top: the folder band, members on a 48 pitch 38 below it,
+        // Tooling 8 below the last member's pitch, and the loose frame 14 below Tooling's tail.
+        #expect(l.frames[.folder(work)]?.minY == top)
         #expect(l.frames[.folder(work)]?.height == Metrics.Sidebar.folderRow)
-        #expect(l.frames[.frame(a.id)]?.minY == 194)
-        #expect(l.frames[.frame(b.id)]?.minY == 242)
-        #expect(l.frames[.frame(c.id)]?.minY == 290)
+        #expect(l.frames[.frame(a.id)]?.minY == top + 38)
+        #expect(l.frames[.frame(b.id)]?.minY == top + 86)
+        #expect(l.frames[.frame(c.id)]?.minY == top + 134)
         #expect(l.frames[.frame(a.id)]?.height == Metrics.Sidebar.leafRow)
-        #expect(l.frames[.folder(tooling)]?.minY == 346)
-        #expect(l.frames[.frame(e.id)]?.minY == CGFloat(346 + 34 + 4 + 14))
+        #expect(l.frames[.folder(tooling)]?.minY == top + 190)
+        #expect(l.frames[.frame(e.id)]?.minY == top + 190 + 34 + 4 + 14)
         #expect(l.contentBottom == (l.frames[.frame(e.id)]?.maxY ?? 0))
     }
 
     @Test func rowsFillTheCardLessTheInsetOnEachSide() {
         let a = summary(1)
-        let l = layout(0, FramesList.rows(sessions: [a], folders: Folders()))
+        let l = layout(FramesList.rows(sessions: [a], folders: Folders()))
         let rect = l.frames[.frame(a.id)]
         #expect(rect?.minX == Metrics.Sidebar.rowInset)
         #expect(rect?.maxX == width - Metrics.Sidebar.rowInset)
@@ -193,7 +182,7 @@ func summary(
 
     @Test func theScrollRangeIsWhatOverflowsTheClip() {
         let rows = (1...12).map { summary($0) }.map { SidebarRow(id: .frame($0.id), content: .frame($0, indented: false)) }
-        let l = layout(0, rows)
+        let l = layout(rows)
         let clipHeight: CGFloat = 400
         #expect(l.maxScroll(clipBottom: l.clipTop + clipHeight) == l.contentBottom - (l.clipTop + clipHeight))
         #expect(l.maxScroll(clipBottom: 5000) == 0)

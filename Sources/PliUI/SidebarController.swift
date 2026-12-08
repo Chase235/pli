@@ -52,9 +52,12 @@ final class SidebarController {
     /// Where the list shows, in card coordinates.
     private(set) var clip: CGRect = .zero
 
-    private(set) var favoriteRows: [SidebarRow] = []
     private(set) var listRows: [SidebarRow] = []
-    private(set) var layout = SidebarLayout(width: 0, favorites: [], list: [])
+    private(set) var layout = SidebarLayout(width: 0, list: [])
+    /// How rooms show above the list; the sidebar view sets it.
+    var navigator: RoomNavigator = SwitchNavigator() {
+        didSet { reload() }
+    }
     private(set) var scroll: CGFloat = 0
     private(set) var focused: SidebarRowID?
     private(set) var selection: Set<SidebarRowID> = []
@@ -108,11 +111,11 @@ final class SidebarController {
     private var model: SessionsModel { host.sessionsModel }
 
     var drawing: SidebarDrawing {
-        let names = Dictionary(uniqueKeysWithValues: Room.allCases.map { ($0, host.roomName($0)) })
+        let names = Dictionary(uniqueKeysWithValues: RoomCatalog.rooms.map { ($0.room, host.roomName($0.room)) })
         return SidebarDrawing(
             palette: palette, view: choice, focused: focused, showsFocus: hasKeyboardFocus, selection: selection, hovered: hovered, hoveredRow: hoveredRow,
             dropTarget: { if case .folder(let id)? = dropTarget { id } else { nil } }(), dragged: dragged, dragOffset: dragOffset,
-            renaming: renaming, scale: scale, otherRoomMark: model.otherRoom,
+            renaming: renaming, scale: scale, waiting: model.waiting, running: model.running,
             roomNames: names)
     }
 
@@ -138,11 +141,8 @@ final class SidebarController {
             hovered = nil
             hoveredRow = nil
         }
-        favoriteRows = host.favorites.map { favorite in
-            SidebarRow(id: .favorite(favorite.worktree), content: .favorite(label: Self.label(of: favorite)))
-        }
         listRows = FramesList.rows(sessions: model.sessions, folders: model.folders)
-        layout = SidebarLayout(width: width, favorites: favoriteRows, list: listRows)
+        layout = SidebarLayout(width: width, list: listRows, headerHeight: navigator.headerHeight(width: width))
         let present = Set(layout.order)
         if let focused, !present.contains(focused) { self.focused = nil }
         selection.formIntersection(present)
@@ -158,13 +158,6 @@ final class SidebarController {
         changed()
     }
 
-    /// "atlas / fix-totals": the repository and the worktree's folder, and "main" for the repository's own worktree.
-    static func label(of favorite: Favorite) -> String {
-        let repository = URL(fileURLWithPath: favorite.repository).lastPathComponent
-        let isMain = trimmed(favorite.worktree) == trimmed(favorite.repository)
-        return "\(repository) / \(isMain ? "main" : URL(fileURLWithPath: favorite.worktree).lastPathComponent)"
-    }
-
     /// A path without its trailing slashes, so two spellings of one worktree compare equal.
     static func trimmed(_ path: String) -> String {
         var path = path
@@ -173,7 +166,7 @@ final class SidebarController {
     }
 
     func row(_ id: SidebarRowID) -> SidebarRow? {
-        favoriteRows.first { $0.id == id } ?? listRows.first { $0.id == id }
+        listRows.first { $0.id == id }
     }
 
     func rect(of id: SidebarRowID) -> CGRect? { layout.frames[id] }
@@ -190,7 +183,7 @@ final class SidebarController {
 
     /// Cmd-Shift-L.
     func toggleChoice() {
-        setChoice(choice.other)
+        setChoice(RoomCatalog.next(after: choice))
     }
 
     // MARK: Scrolling
@@ -226,8 +219,8 @@ final class SidebarController {
     func target(at point: CGPoint) -> SidebarTarget? {
         guard clip.contains(point) else { return nil }
         let document = CGPoint(x: point.x, y: point.y + scroll)
-        if layout.switchFrame.contains(document) {
-            return .segment(document.x < SidebarLayer.segments(in: layout.switchFrame).personal.minX ? .work : .personal)
+        if layout.headerFrame.contains(document) {
+            return navigator.room(at: document, in: layout.headerFrame).map(SidebarTarget.segment)
         }
         for id in layout.order where layout.frames[id]?.contains(document) == true { return .row(id) }
         return nil
@@ -308,17 +301,12 @@ final class SidebarController {
             toggle(folder)
         case .frame(let session):
             host.activate(session)
-        case .favorite(let path):
-            guard let favorite = host.favorites.first(where: { $0.worktree == path }) else { return }
-            open(SessionPlace(worktree: favorite.worktree, repository: favorite.repository))
-        case .favoritesEmpty:
-            break
         }
     }
 
     /// An existing frame of the shown room in the worktree takes focus, the lowest number first, and a worktree with none
     /// starts one there (SPEC 11.13).
-    func open(_ place: SessionPlace) {
+    func open(_ place: SessionPlace, interactive: Bool = true) {
         let path = Self.trimmed(place.worktree)
         let held = model.sessions.first { session in
             host.place(of: session.id).map { Self.trimmed($0.worktree) == path } ?? false
@@ -326,7 +314,7 @@ final class SidebarController {
         if let held {
             host.activate(held.id)
         } else {
-            host.openFrame(at: place)
+            host.openFrame(at: place, interactive: interactive)
         }
     }
 
@@ -375,8 +363,7 @@ final class SidebarController {
     /// Whether a row answers the pointer with a band: every row a click does something with.
     static func tracksHover(_ id: SidebarRowID) -> Bool {
         switch id {
-        case .favoritesEmpty: false
-        case .favorite, .folder, .frame: true
+        case .folder, .frame: true
         }
     }
 
@@ -479,9 +466,7 @@ final class SidebarController {
         switch id {
         case .frame(let session):
             host.place(of: session)
-        case .favorite(let path):
-            host.favorites.first { $0.worktree == path }.map { SessionPlace(worktree: $0.worktree, repository: $0.repository) }
-        case .folder, .favoritesEmpty:
+        case .folder:
             nil
         }
     }
@@ -594,10 +579,14 @@ final class SidebarController {
         begin(.frame(session))
     }
 
-    var canRenameRoom: Bool { !host.sidebarHidden }
+    /// Only where the navigator draws a room's name, and with the sidebar showing.
+    var canRenameRoom: Bool { !host.sidebarHidden && navigator.renameFrame(for: host.room, in: layout.headerFrame) != nil }
 
     /// Rename Room in the palette names the room on screen.
-    func renameRoom() { beginRename(room: host.room) }
+    func renameRoom() {
+        guard canRenameRoom else { return }
+        beginRename(room: host.room)
+    }
 
     /// A room's name fits its half of the switch at the sidebar's narrowest.
     static let roomNameLimit = 20

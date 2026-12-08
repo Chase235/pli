@@ -2,6 +2,7 @@ import AppKit
 import ImageIO
 import os
 import PliDesign
+import PliGit
 import PliProtocol
 import PliRender
 import PliState
@@ -18,12 +19,12 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
     /// The state marks every surface follows, one per session, kept in step with the helpers' agent states.
     public let marks: SessionMarks
     private let defaults: UserDefaults
-    private let appearance: AppearanceModel
+    let appearance: AppearanceModel
     private var appearanceObservation: Observation?
     private let capturePath: String?
     private var window: NSWindow?
     private(set) var canvas: CanvasView?
-    private var host: WindowHost?
+    private(set) var host: WindowHost?
     private var palette: CommandPalette?
     private var settings: SettingsPresenter?
     private var quitPresenter: QuitPresenter?
@@ -51,6 +52,16 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
     private var usage: [Room: UsageMonitor] = [:]
     private var usageObservation: Observation?
     private var openRequests: OpenRequests?
+    private var newFramePicker: NewFramePicker?
+    private let resolver = ToolResolver()
+    /// Cmd-T and Cmd-Shift-T ask where first (SPEC 6.2).
+    private lazy var newFrames = NewFrameFlow(
+        picker: { [weak self] in self?.makeNewFramePicker() }, folders: SystemFolderPanel(), home: manager.environment.home,
+        favorites: { [weak manager] in manager?.favorites ?? [] }, setFavorites: { [weak manager] in manager?.setFavorites($0) },
+        active: { [weak manager] in manager?.activePlace }, dark: { [weak appearance] in appearance?.appearance.isDark ?? true },
+        window: { [weak self] in self?.window },
+        repository: { [resolver] path in await NewFrameFlow.repository(of: path, resolver: resolver) },
+        open: { [weak manager] kind, place in manager?.requestLeaf(kind, in: place) })
     private let smoke: SmokeRun?
     private let log = Logger(subsystem: "com.chasegobble.pli", category: "app")
 
@@ -87,11 +98,13 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
 
     /// The room decides the palette, and the gauges read its login (SPEC 11.13).
     private func show(_ room: Room) {
-        appearance.show(room.appearance)
+        appearance.show(RoomCatalog.appearance(of: room))
+        if let spec = RoomCatalog.spec(room) { canvas?.sidebar.gauges.titles = spec.dials.titles }
         guard let monitor = usage[room] else { return }
-        canvas?.sidebar.showUsage(monitor.state, readAt: monitor.readAt)
-        usageObservation = monitor.observe { [weak self, weak monitor] state in
-            self?.canvas?.sidebar.showUsage(state, readAt: monitor?.readAt)
+        monitor.shown()
+        canvas?.sidebar.showUsage(monitor.state)
+        usageObservation = monitor.observe { [weak self] state in
+            self?.canvas?.sidebar.showUsage(state)
         }
     }
 
@@ -105,6 +118,9 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         let defaults = UserDefaults(suiteName: "com.chasegobble.pli.smoke") ?? .standard
         return AppController(environment: smoke.environment, defaults: defaults, capturePath: nil, smoke: smoke, splash: ProcessInfo.processInfo.environment["PLI_NO_SPLASH"] == nil ? SplashSettings() : nil)
     }
+
+    /// How the sidebar shows rooms, when a build gives one other than the switch. Read once, when the window is built.
+    var makeNavigator: ((SidebarView) -> RoomNavigator)?
 
     /// A smoke run shows no window and no Dock icon.
     public var isSmokeRun: Bool { smoke != nil && smoke?.plan.launch == false }
@@ -173,7 +189,7 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         canvas.sidebar.connect(host: manager, lifts: canvas, commands: commands)
         if smoke == nil, capturePath == nil {
             startUsage()
-            openRequests = OpenRequests { [weak canvas] place in canvas?.sidebar.controller?.open(place) }
+            openRequests = OpenRequests { [weak canvas] place in canvas?.sidebar.controller?.open(place, interactive: false) }
         }
         if let settings = splashSettings, let image = settings.image() {
             showSplash(image: image, settings: settings)
@@ -185,8 +201,9 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
     /// Each room's gauges read its own login, so a hidden room's reading is ready when it shows (SPEC 11.12).
     private func startUsage() {
         let home = manager.environment.home
-        for room in Room.allCases {
-            let monitor = UsageMonitor(fetch: ClaudeUsage.fetch(configDirectory: room.loginDirectory(home: home)))
+        for spec in RoomCatalog.rooms {
+            let room = spec.room
+            let monitor = UsageMonitor(fetch: spec.dials.fetch(home), period: spec.dials.period)
             monitor.start()
             usage[room] = monitor
         }
@@ -359,8 +376,8 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
                 quitConfirmation.quit()
             },
             .quitAndEndSessions: { [weak self] in self?.quitAndEndSessions() },
-            .newFrame: { manager.openLeaf(.shell) },
-            .newClaudeFrame: { manager.openLeaf(.claude) },
+            .newFrame: { [weak self] in self?.newFrames.start(.shell) },
+            .newClaudeFrame: { [weak self] in self?.newFrames.start(.claude) },
             .nextWaitingFrame: { manager.jumpToWaiting() },
             .previousFrame: { manager.jumpBack() },
             .commandPalette: { [weak self] in self?.palette?.toggle() },
@@ -437,6 +454,16 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
     }
 
     /// The palette, the Dock bounce and Remote Control, which need the window.
+    /// Made the first time Cmd-T or Cmd-Shift-T runs, once the window is there to hold it.
+    private func makeNewFramePicker() -> NewFramePicker? {
+        if let newFramePicker { return newFramePicker }
+        guard let host else { return nil }
+        let made = NewFramePicker(
+            host: host, commands: commands, appearance: appearance, restoreFocus: { [weak self] in self?.canvas?.focusActiveLeaf() })
+        newFramePicker = made
+        return made
+    }
+
     private func startPalette(host: WindowHost, canvas: CanvasView) {
         let manager = self.manager
         palette = CommandPalette(
@@ -465,7 +492,7 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
             applyOption: { [weak canvas] in canvas?.optionAsAlt = $0.alt })
         settings = SettingsPresenter(
             host: host, commands: commands, appearance: appearance, model: model, restoreFocus: { [weak canvas] in canvas?.focusActiveLeaf() })
-        canvas.sidebar.wordmarkButton.onActivate = { [weak self] in self?.commands.perform(.settings) }
+        if let makeNavigator { canvas.sidebar.navigator = makeNavigator(canvas.sidebar) }
     }
 
     /// The usage card (SPEC 11.14) reads the room on screen: its monitor, and Claude Code's stats in its login's folder.
@@ -477,7 +504,7 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
                 guard let self, let monitor = usage[manager.room] else { return nil }
                 let room = manager.room
                 return UsagePresenter.Source(
-                    room: room, roomName: manager.roomName(room), monitor: monitor, configFolder: room.loginDirectory(home: home) ?? home + "/.claude")
+                    room: room, roomName: manager.roomName(room), monitor: monitor, configFolder: RoomCatalog.configDirectory(of: room, home: home) ?? home + "/.claude")
             },
             restoreFocus: { [weak canvas] in canvas?.focusActiveLeaf() })
         canvas.sidebar.usageButton.onActivate = { [weak self] in self?.commands.perform(.usage) }

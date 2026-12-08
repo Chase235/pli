@@ -51,13 +51,15 @@ public struct Scrim: Sendable, Hashable {
     public let blur: CGFloat
     /// The alpha of `bg` over the blur.
     public let tint: CGFloat
+
+    public init(blur: CGFloat, tint: CGFloat) {
+        self.blur = blur
+        self.tint = tint
+    }
 }
 
 extension Appearance {
     public var scrim: Scrim {
-        switch self {
-        case .graphite: Scrim(blur: 12, tint: 0.60)
-        case .day: Scrim(blur: 12, tint: 0.55)
-        }
+        definition.scrim
     }
 }

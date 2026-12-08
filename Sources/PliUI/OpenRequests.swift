@@ -47,15 +47,8 @@ final class OpenRequests {
     private func answer(_ path: String) {
         let resolver = self.resolver
         Task { [weak self] in
-            let repository = await Self.repository(of: path, resolver: resolver)
+            let repository = await NewFrameFlow.repository(of: path, resolver: resolver)
             self?.open(SessionPlace(worktree: path, repository: repository ?? path))
         }
-    }
-
-    private nonisolated static func repository(of path: String, resolver: ToolResolver) async -> String? {
-        guard let client = try? GitClient(tools: await resolver.resolve()),
-              let repository = try? await client.repository(containing: path)
-        else { return nil }
-        return repository.main?.path
     }
 }

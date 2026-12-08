@@ -14,8 +14,13 @@
 # one app), and the EdDSA key Sparkle's generate_keys keeps in the login Keychain, whose public half is in
 # build-app.sh.
 #
+# A signed release is built only in a clone of github.com/Chase235/pli with nothing uncommitted, so what ships is a
+# commit anyone can read. PLI_SCAN_TERMS names a file of words, one a line, that no file in the app may hold in any
+# case; the release stops before signing if one does.
+#
 # --unsigned makes a local test image that is not for sharing. --install swaps the notarized app into
-# ~/Applications/pli.app, the copy Sparkle then keeps current.
+# ~/Applications/pli.app, the copy Sparkle then keeps current. It never replaces an app with no update feed, which was
+# built on this Mac rather than released.
 set -euo pipefail
 root="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -29,6 +34,24 @@ for arg in "$@"; do
   esac
 done
 $unsigned && $install && { echo "--install takes a signed release only." >&2; exit 2; }
+if ! $unsigned; then
+  origin="$(git remote get-url origin 2>/dev/null || true)"
+  case "$origin" in
+    https://github.com/Chase235/pli|https://github.com/Chase235/pli.git|git@github.com:Chase235/pli.git) ;;
+    *) echo "A release is built in a clone of github.com/Chase235/pli. This folder's origin is ${origin:-unset}." >&2; exit 1 ;;
+  esac
+  [ -z "$(git status --porcelain)" ] || { echo "Commit first: a release is built from a commit." >&2; exit 1; }
+fi
+installed="$HOME/Applications/pli.app"
+if $install && [ -e "$installed" ] \
+  && ! /usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$installed/Contents/Info.plist" >/dev/null 2>&1; then
+  echo "$installed has no update feed, so it was built on this Mac. Move it aside to install a release." >&2
+  exit 1
+fi
+if [ -n "${PLI_SCAN_TERMS:-}" ]; then
+  # An empty folder scans clean on a sound list, so a broken one stops here rather than after the build.
+  scripts/scan-terms.sh "$PLI_SCAN_TERMS" "$(mktemp -d)" >/dev/null
+fi
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
 # Sparkle compares the feed's build against the running app's CFBundleVersion, a whole number one higher each release.
 build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' Resources/Info.plist)"
@@ -60,6 +83,9 @@ else
   for binary in MacOS/pli Helpers/pli-helper Resources/bin/pli PlugIns/PliDockTile.docktileplugin/Contents/MacOS/PliDockTile; do
     [ "$(lipo -archs "$app/Contents/$binary")" = "arm64" ] || { echo "$binary is not arm64 alone." >&2; exit 1; }
   done
+  if [ -n "${PLI_SCAN_TERMS:-}" ]; then
+    scripts/scan-terms.sh "$PLI_SCAN_TERMS" "$app" >&2 || { echo "The app holds terms from $PLI_SCAN_TERMS." >&2; exit 1; }
+  fi
 
   if ! $unsigned; then
     sign() { codesign --force --options runtime --timestamp --sign "$identity" "$@"; }
