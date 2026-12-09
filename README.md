@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center">A native Mac terminal for running several Claude Code sessions side by side.<br>Made by a designer for designers and product builders.</p>
+<p align="center"><b>The designer’s terminal.</b><br>pli was built under the principle that good design is as little design as possible. It is a terminal made for multitasking across many build sessions and agents at once. It is written in Swift for a strong, native experience for macOS.</p>
 
 <p align="center">
   <a href="https://github.com/Chase235/pli/releases/latest/download/pli.dmg"><b>Download for Mac</b></a>
