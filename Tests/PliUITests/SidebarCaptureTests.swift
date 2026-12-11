@@ -99,10 +99,10 @@ import Testing
         let stage = SidebarCapture.stage(.wordmarkHover, appearance: appearance, scale: 2, size: SidebarCapture.size)
         let opposite = appearance.opposite.tokens
         #expect(stage.view.plate.isHighlighted)
-        #expect(stage.view.wordmark.fillColor == opposite[.accentText])
+        #expect(stage.view.wordmark.color == opposite[.accentText])
         #expect(stage.view.plate.foot.fillColor == opposite[.surface])
         let rest = SidebarCapture.stage(.frames, appearance: appearance, scale: 2, size: SidebarCapture.size)
-        #expect(!rest.view.plate.isHighlighted && rest.view.wordmark.fillColor == opposite[.text])
+        #expect(!rest.view.plate.isHighlighted && rest.view.wordmark.color == opposite[.text])
     }
 
     @Test(arguments: Appearance.allCases)

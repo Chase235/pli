@@ -87,6 +87,8 @@ public struct Command {
     public var aliases: [KeyEquivalent]
     public var group: MenuGroup
     public var isEnabled: @MainActor () -> Bool
+    /// Whether its menu item shows at all, for a command that belongs to one kind of room. Nil shows it always.
+    public var isShown: (@MainActor () -> Bool)?
     public var action: @MainActor () -> Void
 
     public init(
@@ -186,6 +188,9 @@ public final class CommandRegistry: NSObject, NSMenuItemValidation {
 
     public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let id = menuItem.representedObject as? String else { return false }
+        if !menuItem.allowsKeyEquivalentWhenHidden, let shown = command(CommandID(rawValue: id))?.isShown {
+            menuItem.isHidden = !shown()
+        }
         return isEnabled(CommandID(rawValue: id))
     }
 }

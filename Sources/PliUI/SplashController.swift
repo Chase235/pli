@@ -33,7 +33,7 @@ struct SplashSettings {
     var present: @MainActor (NSWindow) -> Void = SplashController.orderFront
 }
 
-/// The launch splash of SPEC 12.5. It shows the scene for 4.0 s, hands over to the main window when the glow ends and
+/// The launch splash of SPEC 12.5. It shows the scene for 4.0 s, hands over to the main window when the fill has warmed and
 /// is gone when the fade ends. Core Animation plays every motion. One one-shot wake at 4.0 s ends the splash if the
 /// animation never reports, and any earlier end cancels it. Nothing of the splash outlives `finish`.
 @MainActor
@@ -104,7 +104,7 @@ final class SplashController {
         present(window)
         let begin = scene.root.convertTime(CACurrentMediaTime(), from: nil)
         scene.play(
-            reducesMotion: reducesMotion, begin: begin, glowEnded: { [weak self] in self?.handoff() },
+            reducesMotion: reducesMotion, begin: begin, warmed: { [weak self] in self?.handoff() },
             faded: { [weak self] in self?.finish() })
         cancelWake = timer(Splash.Time.goneAt) { [weak self] in self?.finish() }
     }

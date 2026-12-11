@@ -34,7 +34,7 @@ public enum SplashCapture {
         stage.addSublayer(scene.root)
         CATransaction.commit()
         let begin = CACurrentMediaTime()
-        scene.play(reducesMotion: reducesMotion, begin: begin, glowEnded: {}, faded: {})
+        scene.play(reducesMotion: reducesMotion, begin: begin, warmed: {}, faded: {})
         renderer.layer = stage
         renderer.bounds = stage.bounds
         CATransaction.flush()

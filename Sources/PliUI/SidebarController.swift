@@ -226,6 +226,19 @@ final class SidebarController {
         return nil
     }
 
+    func inHeader(_ point: CGPoint) -> Bool {
+        let y = point.y + scroll
+        return clip.contains(point) && y >= layout.headerFrame.minY && y < layout.headerFrame.maxY
+    }
+
+    /// A click that ended at `point`, in card coordinates, across the header's band, which reaches the card's sides as
+    /// a row's band does: the navigator answers it first. Returns whether it took the click, so a click it leaves still
+    /// reaches the room under the point.
+    func clickHeader(at point: CGPoint) -> Bool {
+        guard inHeader(point) else { return false }
+        return navigator.headerClick(at: CGPoint(x: point.x, y: point.y + scroll), in: layout.headerFrame)
+    }
+
     // MARK: Focus
 
     func focus(_ id: SidebarRowID?) {

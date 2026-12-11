@@ -31,7 +31,8 @@ import Testing
         let mark = view.wordmark
         #expect(mark.superlayer === view.plate)
         #expect(view.plate.superlayer === view.cardView.card.steadyContent)
-        #expect(abs(view.plate.frame.minX + mark.frame.midX - size.width / 2) < 0.1, "within the optical offset of the card's axis")
+        let offset = Metrics.Plate.opticalOffset.width
+        #expect(abs(view.plate.frame.minX + mark.frame.midX + offset - size.width / 2) < 0.005, "its optical center on the card's axis")
         #expect(abs(mark.frame.width - Metrics.Wordmark.size.width) < 0.005, "it never scales with the sidebar")
         #expect(abs(mark.frame.height - Metrics.Wordmark.size.height) < 0.005)
     }
@@ -49,7 +50,7 @@ import Testing
         let view = sidebar()
         view.palette = .day
         #expect(view.cardView.card.appearance == .day)
-        #expect(view.wordmark.fillColor == AppearanceTokens.graphite[.text], "Day's plate carries Graphite's pair")
+        #expect(view.wordmark.color == AppearanceTokens.graphite[.text], "Day's plate carries Graphite's pair")
         #expect(view.wordmark.animationKeys() == nil)
     }
 

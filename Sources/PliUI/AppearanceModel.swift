@@ -10,7 +10,7 @@ public protocol SystemAppearanceSource: AnyObject {
     func follow(_ appearance: Appearance)
 }
 
-/// `NSApp.appearance`, dark for Graphite and light for Day.
+/// `NSApp.appearance`, dark for any dark palette and light for the rest.
 @MainActor
 public final class ApplicationAppearance: SystemAppearanceSource {
     private let application: NSApplication
@@ -22,7 +22,7 @@ public final class ApplicationAppearance: SystemAppearanceSource {
     public var appearance: Appearance { Appearance(application.effectiveAppearance) }
 
     public func follow(_ appearance: Appearance) {
-        let wanted = NSAppearance(named: appearance == .graphite ? .darkAqua : .aqua)
+        let wanted = NSAppearance(named: appearance.isDark ? .darkAqua : .aqua)
         if application.appearance?.name != wanted?.name { application.appearance = wanted }
     }
 }

@@ -2,12 +2,13 @@ import CoreGraphics
 import PliDesign
 import QuartzCore
 
-/// The plate under the wordmark, the foot of the sidebar card (SPEC 11.4). It spans the card's width and runs to its
+/// The plate under the logo, the foot of the sidebar card (SPEC 11.4). It spans the card's width and runs to its
 /// bottom edge, takes the card's continuous bottom corners and keeps a straight top edge. It is drawn in the opposite
-/// palette's `surface`, with the wordmark in that palette's `text` and, under the pointer or focus, its `accentText`.
+/// palette's `surface`, with the logo in that palette's `text`. Under the pointer or focus the logo runs its session
+/// once in the palette's `accentText` and holds it (SPEC 11.5).
 ///
-/// It sits in the card's own layer stack, so the card's shape clips it, and it is two fixed layers: a filled shape and
-/// the wordmark's. Nothing animates, nothing is rasterized and nothing runs while nothing changes.
+/// It sits in the card's own layer stack, so the card's shape clips it. The plate itself never animates, nothing is
+/// rasterized and nothing runs while the logo rests.
 final class WordmarkPlate: QuietLayer {
     /// The plate's own shape, in plate coordinates.
     let foot = QuietShapeLayer()
@@ -18,7 +19,7 @@ final class WordmarkPlate: QuietLayer {
         didSet { if palette != oldValue { recolor() } }
     }
 
-    /// The wordmark under the pointer or the keyboard's focus (SPEC 11.5).
+    /// The logo under the pointer or the keyboard's focus (SPEC 11.5).
     var isHighlighted = false {
         didSet { wordmark.isHighlighted = isHighlighted }
     }
@@ -48,7 +49,7 @@ final class WordmarkPlate: QuietLayer {
         return CGRect(x: 0, y: top, width: card.width, height: card.height - top)
     }
 
-    /// The wordmark's top left in a plate `plate` points across, which puts its optical center at the plate's center.
+    /// The logo's top left in a plate `plate` points across, which puts its optical center at the plate's center.
     static func wordmarkOrigin(in plate: CGSize) -> CGPoint {
         let center = Metrics.Plate.opticalCenter
         return CGPoint(x: plate.width / 2 - center.x, y: plate.height / 2 - center.y)

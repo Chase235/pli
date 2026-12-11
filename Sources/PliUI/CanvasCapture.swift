@@ -122,6 +122,8 @@ public final class CanvasCapture {
     ) -> SidebarView? {
         if let sidebar {
             let view = SidebarCapture.view(sidebar, appearance: appearance, scale: scale, size: rect.size, frames: frames)
+            // A still shows the hover run's held frame.
+            view.wordmark.reducesMotion = { true }
             view.plate.isHighlighted = hovered || view.plate.isHighlighted
             let card = view.cardView.card
             scene.addSublayer(card)
@@ -136,6 +138,7 @@ public final class CanvasCapture {
         card.frame = rect
         let plate = WordmarkPlate()
         plate.palette = appearance
+        plate.wordmark.reducesMotion = { true }
         plate.isHighlighted = hovered
         card.steadyContent.addSublayer(plate)
         plate.place(in: rect.size, scale: scale)
@@ -307,9 +310,11 @@ public final class CanvasCapture {
 
 /// Draws a layer tree offscreen with Core Animation's own renderer into a Metal texture, no window involved.
 enum CaptureRenderer {
-    /// `scene`'s points count from the top left, as in pli's flipped views.
+    /// `scene`'s points count from the top left, as in pli's flipped views. `time`, in media time, is the moment the
+    /// renderer plays the scene's animations to; now when nil.
     @MainActor
-    static func image(of scene: CALayer, size: CGSize, scale: CGFloat, ground: CGColor) throws(CaptureError) -> CGImage {
+    static func image(of scene: CALayer, size: CGSize, scale: CGFloat, ground: CGColor,
+                      at time: CFTimeInterval? = nil) throws(CaptureError) -> CGImage {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else {
             throw .render(.noMetalDevice)
         }
@@ -336,7 +341,7 @@ enum CaptureRenderer {
         drawing.layer = root
         drawing.bounds = root.bounds
         CATransaction.flush()
-        drawing.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
+        drawing.beginFrame(atTime: time ?? CACurrentMediaTime(), timeStamp: nil)
         drawing.addUpdate(drawing.bounds)
         drawing.render()
         drawing.endFrame()

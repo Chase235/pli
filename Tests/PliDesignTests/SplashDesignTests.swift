@@ -15,8 +15,8 @@ import PliDesign
         let rows = try Spec.rows(under: "| From | To | What happens |", in: section)
         let edges = rows.map { (Double($0[0].replacingOccurrences(of: " s", with: "")), Double($0[1].replacingOccurrences(of: " s", with: ""))) }
         let t = Splash.Time.self
-        #expect(edges.map(\.0) == [0, t.fadeInEnd, t.firstEighthEnd, t.fullEnd, t.glowEnd])
-        #expect(edges.map(\.1) == [t.fadeInEnd, t.firstEighthEnd, t.fullEnd, t.glowEnd, t.goneAt])
+        #expect(edges.map(\.0) == [0, t.fadeInEnd, t.firstEighthEnd, t.fullEnd, t.warmEnd])
+        #expect(edges.map(\.1) == [t.fadeInEnd, t.firstEighthEnd, t.fullEnd, t.warmEnd, t.goneAt])
     }
 
     @Test func theSplashIsHeldFourSeconds() {
@@ -43,58 +43,40 @@ import PliDesign
         #expect(Splash.shadow.allSatisfy { $0.offsetY == $0.blur / 2 })
     }
 
-    @Test func theBarSitsOnTheCrossingAndIsAsWideAsTheLineRunsInsideTheRing() {
-        // The crossing as measured from the pixels of the 1440 x 816 file: 725.98 px across and 390.57 px down.
-        #expect(abs(Splash.crossing.x - 725.98 / 2) < 0.1 && abs(Splash.crossing.y - 390.57 / 2) < 0.1)
+    @Test func theLogoSitsAtTheImagesCenter() {
         #expect(Splash.center == CGPoint(x: 360, y: 204))
-        #expect(abs(Splash.crossingAboveCenter - 8.7) < 1e-9)
-        #expect(abs(Splash.Bar.width - Splash.lineChord) < 0.1, "the bar is the circle's chord at the drawn line's height")
-        #expect(Splash.Bar.width < Splash.innerCircleDiameter)
-        #expect(Splash.Bar.height == 3)
-        #expect(abs(Splash.innerCircleOffset.x) < 4 && abs(Splash.innerCircleOffset.y) < 4)
-        #expect(abs(Splash.crossing.x - (Splash.center.x + Splash.innerCircleOffset.x)) < 0.1, "the lines cross on the ring's vertical")
+        #expect(Splash.Loader.scale == 2)
+        let loader = Splash.Loader.self
+        #expect(abs(loader.origin.x + loader.size.width / 2 - 360) < 1e-9, "its box centers across")
+        #expect(abs(loader.origin.y + Logo.baseline * loader.scale / 2 - 204) < 1e-9, "its letters' body centers down")
         for phrase in [
-            "The bar sits where the drawing's lines cross, by the owner's call",
-            "\(written(Splash.crossing.x)) pt from the image's left and \(written(Splash.crossing.y)) pt from its top",
-            "\(written((Splash.crossingAboveCenter * 10).rounded() / 10)) pt above it",
-            "\(written(Splash.Bar.width)) pt, the circle's chord at the line's height",
-            "\(written(Splash.Bar.width)) pt wide and \(written(Splash.Bar.height)) pt tall with round ends",
-            "is \(written(Splash.innerCircleDiameter)) pt across",
-            "The track is white at \(written(Splash.Bar.trackAlpha))",
-            "The fill is `\(Splash.Bar.fill)`",
-            "warms to `\(Splash.Bar.warmFill)`",
-            "amber `\(Splash.Glow.color)`",
+            "Logo A stands at the image's exact center, by the owner's call",
+            "two points to a unit of its drawing, \(written((loader.size.width * 100).rounded() / 100)) pt wide",
+            "its ink is white at \(written(loader.trackAlpha))",
+            "The fill is `\(loader.fill)`",
+            "warms to `\(loader.warmFill)`",
         ] {
             #expect(section.contains(phrase), "12.5 should read: \(phrase)")
         }
-        #expect(section.contains("its center sits \(written(Splash.innerCircleOffset.x)) pt right"))
-        #expect(section.contains("\(written(Splash.innerCircleOffset.y)) pt above"))
-        #expect(!section.contains("exact center"))
+        #expect(!section.contains("glow") && !section.contains("halo") && !section.contains(" ring"), "the glow is gone, and so is the bar")
     }
 
-    @Test func theGlowIsFiveHalosOfTheBarsCapsuleThatFallOffInStrength() {
-        let halos = Splash.Glow.halos
-        #expect(halos.count == 5)
-        #expect(zip(halos, halos.dropFirst()).allSatisfy { $0.spread < $1.spread && $0.blur < $1.blur && $0.alpha >= $1.alpha })
-        #expect(halos.allSatisfy { (0...1).contains($0.alpha) && $0.shadowRadius == $0.blur / 2 })
-        #expect(halos.first?.alpha == 1, "the nearest halo is at full strength, so the bloom reads at once")
-        #expect(halos.last.map { $0.spread + $0.shadowRadius < Splash.innerCircleDiameter * 0.75 } == true, "the bloom stays inside the ring's reach")
-        let spreads = halos.map { written($0.spread) }, blurs = halos.map { written($0.blur) }, alphas = halos.map { written($0.alpha) }
-        func list(_ items: [String]) -> String { items.dropLast().joined(separator: ", ") + " and " + items[items.count - 1] }
-        #expect(section.contains("five halos"))
-        #expect(section.contains("outset by \(list(spreads)) pt"))
-        #expect(section.contains("blurs of \(list(blurs))"))
-        #expect(section.contains("strengths of \(list(alphas))"))
+    @Test func theShapesAreDaysRedBlueAndYellowAndReadOnTheFill() {
+        let day = TerminalPalette.day.ansi
+        #expect(Splash.Loader.hues == [day[1], day[4], day[3]])
+        for hue in Splash.Loader.hues {
+            for fill in [Splash.Loader.fill, Splash.Loader.warmFill] {
+                #expect(WCAG.contrast(hue, fill) >= 3, "\(hue) on \(fill) holds the graphic floor")
+            }
+        }
     }
 
-    @Test func theFillWarmsAndTheGlowIsAmber() {
+    @Test func theFillWarms() {
         func channels(_ color: SRGB) -> (Int, Int, Int) { (Int(color.red), Int(color.green), Int(color.blue)) }
-        let (fr, fg, fb) = channels(Splash.Bar.fill)
-        let (wr, wg, wb) = channels(Splash.Bar.warmFill)
-        let (gr, gg, gb) = channels(Splash.Glow.color)
-        #expect(fr - fb < wr - wb && wr - wb < gr - gb, "red over blue grows with each step toward amber")
-        #expect(fg > wg && wg > gg)
-        #expect(gr > gb)
+        let (fr, fg, fb) = channels(Splash.Loader.fill)
+        let (wr, wg, wb) = channels(Splash.Loader.warmFill)
+        #expect(fr - fb < wr - wb, "red over blue grows toward the sky's amber")
+        #expect(fg > wg)
     }
 
     @Test func theCurvesAreTheSwiftCurveAndOneNamedGap() {
@@ -134,20 +116,19 @@ import PliDesign
         #expect(fast > 10 * slow)
     }
 
-    @Test func theGlowGrowsFromTwoPointNineToThreePointFour() {
-        let glow = Splash.keyframes(.glow)
-        #expect(glow.value(at: Splash.Time.fullEnd) == 0)
-        #expect(glow.value(at: Splash.Time.glowEnd) == 1)
-        #expect(glow.duration == Splash.Time.glowEnd)
-        #expect(glow.value(at: 3.1) > 0 && glow.value(at: 3.1) < 1)
-        #expect(Splash.reducedGlowAt == Splash.Time.fullEnd)
+    @Test func theFillWarmsFromTwoPointNineToThreePointFour() {
+        let warmth = Splash.keyframes(.warmth)
+        #expect(warmth.value(at: Splash.Time.fullEnd) == 0)
+        #expect(warmth.value(at: Splash.Time.warmEnd) == 1)
+        #expect(warmth.duration == Splash.Time.warmEnd)
+        #expect(warmth.value(at: 3.1) > 0 && warmth.value(at: 3.1) < 1)
     }
 
     @Test func theSplashFadesInByPointTwoAndIsGoneByFour() {
         let opacity = Splash.keyframes(.opacity)
         #expect(opacity.value(at: 0) == 0)
         #expect(opacity.value(at: Splash.Time.fadeInEnd) == 1)
-        #expect(opacity.value(at: Splash.Time.glowEnd) == 1)
+        #expect(opacity.value(at: Splash.Time.warmEnd) == 1)
         #expect(opacity.value(at: Splash.Time.goneAt) == 0)
         #expect(opacity.duration == Splash.Time.goneAt)
     }
@@ -162,7 +143,7 @@ import PliDesign
 
     @Test func onlyOneChannelMovesInAStretch() {
         for (before, after) in zip(Splash.steps, Splash.steps.dropFirst()) {
-            let moving = [after.fill != before.fill, after.glow != before.glow, after.opacity != before.opacity].filter { $0 }
+            let moving = [after.fill != before.fill, after.warmth != before.warmth, after.opacity != before.opacity].filter { $0 }
             #expect(moving.count <= 1, "the step at \(after.time) s moves more than one channel")
         }
     }

@@ -100,81 +100,113 @@ private func layers(_ root: CALayer) -> [CALayer] {
         #expect(file.width == Int(Splash.size.width) * 2 && file.height == Int(Splash.size.height) * 2)
     }
 
-    @Test func theBarSitsOnTheCrossingAndItsFillStartsAtItsLeftEdge() throws {
+    @Test func theLogoSitsAtTheImagesCenterTwoPointsToAUnit() throws {
         let scene = SplashScene(image: try image())
-        let center = CGPoint(x: scene.imageRect.minX + Splash.crossing.x, y: scene.imageRect.maxY - Splash.crossing.y)
-        #expect(abs(center.y - scene.imageRect.midY - Splash.crossingAboveCenter) < 1e-9, "layers count up, so above the center is more")
-        #expect(scene.track.frame.size == CGSize(width: Splash.Bar.width, height: Splash.Bar.height))
-        #expect(abs(scene.track.frame.midX - center.x) < 1e-9 && abs(scene.track.frame.midY - center.y) < 1e-9)
-        #expect(scene.track.cornerRadius == Splash.Bar.height / 2 && scene.fill.cornerRadius == Splash.Bar.height / 2)
-        #expect(scene.fill.anchorPoint == CGPoint(x: 0, y: 0.5))
-        #expect(abs(scene.fill.position.x - scene.track.frame.minX) < 1e-9)
-        #expect(scene.fill.bounds.size == scene.track.bounds.size)
+        let logo = scene.logo
+        #expect(logo.scale == 2)
+        #expect(abs(logo.frame.width - Logo.size.width * 2) < 1e-9 && abs(logo.frame.height - Logo.size.height * 2) < 1e-9)
+        #expect(abs(logo.frame.midX - scene.imageRect.midX) < 1e-9, "its box centers across the image")
+        let bodyMid = logo.frame.maxY - Logo.baseline, center = scene.imageRect.midY
+        #expect(abs(bodyMid - center) < 1e-9, "the letters' body, cap line to baseline, centers down it")
     }
 
-    @Test func theLayersRunFromTheShadowsUpToTheFill() throws {
+    @Test func theLayersRunFromTheShadowsUpToTheLogo() throws {
         let scene = SplashScene(image: try image())
-        let order = scene.root.sublayers ?? []
-        #expect(order == scene.plates + [scene.picture, scene.track] + scene.halos + [scene.fill])
-        #expect(scene.plates.count == Splash.shadow.count && scene.halos.count == Splash.Glow.halos.count)
+        #expect(scene.root.sublayers ?? [] == scene.plates + [scene.picture, scene.logo])
+        #expect(scene.plates.count == Splash.shadow.count)
+        let logo = scene.logo
+        #expect(logo.canvas.sublayers ?? [] == [logo.ink, logo.fill] + logo.marks)
+        #expect(logo.ink.mask === logo.ahead && logo.fill.mask === logo.behind)
     }
 
-    @Test func everyShadowAndHaloCastsFromAPathAndNothingIsRasterizedOrFiltered() throws {
+    @Test func theLogoTakesTheSplashsColors() throws {
+        let logo = SplashScene(image: try image()).logo
+        #expect(logo.ink.fillColor == Splash.Loader.track.cgColor(alpha: Splash.Loader.trackAlpha))
+        #expect(logo.fill.fillColor == Splash.Loader.fill.cgColor())
+        #expect(logo.marks.map(\.fillColor) == Splash.Loader.hues.map { $0.cgColor() })
+    }
+
+    @Test func everyShadowCastsFromAPathAndNothingIsRasterizedOrFiltered() throws {
         let scene = SplashScene(image: try image())
         for layer in layers(scene.root) {
-            #expect(!layer.shouldRasterize && layer.mask == nil && layer.filters == nil && layer.backgroundFilters == nil && layer.compositingFilter == nil)
+            #expect(!layer.shouldRasterize && layer.filters == nil && layer.backgroundFilters == nil && layer.compositingFilter == nil)
             if layer.shadowOpacity > 0 { #expect(layer.shadowPath != nil, "a shadow needs an explicit shape") }
         }
         for (plate, spec) in zip(scene.plates, Splash.shadow) {
             #expect(plate.shadowRadius == spec.shadowRadius && plate.shadowOffset == CGSize(width: 0, height: -spec.offsetY))
             #expect(plate.shadowOpacity == Float(spec.alpha))
         }
-        for (halo, spec) in zip(scene.halos, Splash.Glow.halos) {
-            #expect(halo.shadowRadius == spec.shadowRadius && halo.shadowOffset == .zero)
-            #expect(halo.shadowColor == Splash.Glow.color.cgColor())
-        }
     }
 
     @Test func nothingMovesUntilTheSceneIsPlayed() throws {
         let scene = SplashScene(image: try image())
         #expect(layers(scene.root).allSatisfy { ($0.animationKeys() ?? []).isEmpty })
+        #expect(scene.logo.running.isEmpty)
     }
 
-    @Test func theFillIsAnimatedFromTheTimelinesKeyframes() throws {
+    @Test func theSweepIsAnimatedFromTheTimelinesKeyframes() throws {
         let scene = SplashScene(image: try image())
-        scene.play(reducesMotion: false, begin: 0, glowEnded: {}, faded: {})
-        let fill = try #require(scene.fill.animation(forKey: "pli.splash.fill") as? CAKeyframeAnimation)
+        scene.play(reducesMotion: false, begin: 0, warmed: {}, faded: {})
         let keys = Splash.keyframes(.fill)
-        #expect(fill.keyPath == "bounds.size.width" && fill.duration == Splash.Time.fullEnd)
-        let times = (fill.keyTimes ?? []).map { $0.doubleValue * fill.duration }
-        #expect(zip(times, keys.times).allSatisfy { abs($0 - $1) < 1e-9 })
-        let widths = (fill.values ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }
-        let expected = [0, 0, Splash.Bar.width / 8, Splash.Bar.width]
-        #expect(widths.count == 4 && zip(widths, expected).allSatisfy { abs($0 - $1) < 1e-9 }, "the first eighth, then the rest")
-        #expect(fill.timingFunctions?.count == keys.curves.count)
-        #expect(fill.fillMode == .both && !fill.isRemovedOnCompletion)
+        for layer in [scene.logo.behind, scene.logo.ahead] {
+            let sweep = try #require(layer.animation(forKey: "pli.logo.sweep") as? CAKeyframeAnimation)
+            #expect(sweep.keyPath == "path" && sweep.duration == Splash.Time.fullEnd)
+            let times = (sweep.keyTimes ?? []).map { $0.doubleValue * sweep.duration }
+            #expect(zip(times, keys.times).allSatisfy { abs($0 - $1) < 1e-9 })
+            #expect(sweep.values?.count == keys.values.count && sweep.timingFunctions?.count == keys.curves.count)
+            #expect(sweep.fillMode == .both && !sweep.isRemovedOnCompletion)
+        }
+        let passed = try #require(scene.logo.behind.animation(forKey: "pli.logo.sweep") as? CAKeyframeAnimation)
+        let paths = (passed.values ?? []).map { $0 as! CGPath }
+        let unit = Splash.Loader.scale
+        let reach = paths.map { $0.boundingBoxOfPath.width / unit - 1 - Logo.slant * (Logo.descender + 2) }
+        #expect(abs(reach[0]) < 1e-6 && abs(reach[1]) < 1e-6, "nothing is filled before the slow eighth")
+        let span = Logo.sweepEnd - Logo.sweepStart
+        #expect(abs(reach[2] - span / 8) < 1e-6, "the first eighth of the sweep")
+        #expect(abs(reach[3] - span) < 1e-6)
     }
 
-    @Test func theGlowAndTheWarmthShareOneAnimationThatEndsAtThreePointFour() throws {
+    @Test func theFrameShowsEachScreenAtItsBeat() throws {
         let scene = SplashScene(image: try image())
-        scene.play(reducesMotion: false, begin: 0, glowEnded: {}, faded: {})
-        let warmth = try #require(scene.fill.animation(forKey: "pli.splash.warmth") as? CAKeyframeAnimation)
-        #expect(warmth.keyPath == "backgroundColor" && warmth.duration == Splash.Time.glowEnd)
-        let colors = try #require(warmth.values as? [CGColor])
-        #expect(colors.first == Splash.Bar.fill.cgColor() && colors.last == Splash.Bar.warmFill.cgColor())
-        for halo in scene.halos {
-            let opacity = try #require(halo.animation(forKey: "pli.splash.glow") as? CAKeyframeAnimation)
-            let swell = try #require(halo.animation(forKey: "pli.splash.swell") as? CAKeyframeAnimation)
-            #expect(opacity.keyPath == "opacity" && swell.keyPath == "transform.scale.y")
-            #expect(opacity.duration == Splash.Time.glowEnd && swell.duration == Splash.Time.glowEnd)
-            #expect((opacity.values as? [NSNumber])?.map(\.doubleValue) == [0, 0, 0, 0, 1])
-            #expect((swell.values as? [NSNumber])?.last?.doubleValue == 1)
+        scene.play(reducesMotion: false, begin: 0, warmed: {}, faded: {})
+        let run = Logo.Run.splash
+        for layer in [scene.logo.ink, scene.logo.fill] {
+            let key = layer === scene.logo.ink ? "pli.logo.ink" : "pli.logo.fill"
+            let screens = try #require(layer.animation(forKey: key) as? CAKeyframeAnimation)
+            #expect(screens.keyPath == "path" && screens.calculationMode == .discrete)
+            #expect(screens.values?.count == run.beats.count && screens.keyTimes?.count == run.beats.count + 1)
+            #expect(screens.duration == Splash.Time.fullEnd)
         }
+        #expect(scene.logo.ink.path == scene.logo.fill.path, "the track and the fill are one drawing")
+    }
+
+    @Test func theShapesLandLastAndAsTheSweepFills() throws {
+        let scene = SplashScene(image: try image())
+        scene.play(reducesMotion: false, begin: 0, warmed: {}, faded: {})
+        let run = Logo.Run.splash
+        for (mark, start) in zip(scene.logo.marks, run.landings) {
+            let fade = try #require(mark.animation(forKey: "pli.logo.fade") as? CAKeyframeAnimation)
+            let land = try #require(mark.animation(forKey: "pli.logo.land") as? CAKeyframeAnimation)
+            #expect(fade.duration == start + run.landing && land.duration == fade.duration)
+            #expect((fade.values as? [NSNumber])?.map(\.doubleValue) == [0, 0, 1])
+            #expect((land.values as? [NSNumber])?.last?.doubleValue == 1)
+            #expect(mark.opacity == 1, "and they stay")
+        }
+    }
+
+    @Test func theFillWarmsAndItsEndHandsOverAtThreePointFour() throws {
+        let scene = SplashScene(image: try image())
+        scene.play(reducesMotion: false, begin: 0, warmed: {}, faded: {})
+        let warmth = try #require(scene.logo.fill.animation(forKey: "pli.splash.warmth") as? CAKeyframeAnimation)
+        #expect(warmth.keyPath == "fillColor" && warmth.duration == Splash.Time.warmEnd)
+        let colors = try #require(warmth.values as? [CGColor])
+        #expect(colors.first == Splash.Loader.fill.cgColor() && colors.last == Splash.Loader.warmFill.cgColor())
+        #expect(warmth.delegate != nil)
     }
 
     @Test func theWholeSplashFadesInByPointTwoAndOutByFour() throws {
         let scene = SplashScene(image: try image())
-        scene.play(reducesMotion: false, begin: 0, glowEnded: {}, faded: {})
+        scene.play(reducesMotion: false, begin: 0, warmed: {}, faded: {})
         let fade = try #require(scene.root.animation(forKey: "pli.splash.fade") as? CAKeyframeAnimation)
         let keys = Splash.keyframes(.opacity)
         #expect(fade.keyPath == "opacity" && fade.duration == Splash.Time.goneAt)
@@ -184,86 +216,85 @@ private func layers(_ root: CALayer) -> [CALayer] {
 
     @Test func everyMotionIsAnAnimationCoreAnimationRuns() throws {
         let scene = SplashScene(image: try image())
-        scene.play(reducesMotion: false, begin: 0, glowEnded: {}, faded: {})
+        scene.play(reducesMotion: false, begin: 0, warmed: {}, faded: {})
         let all = layers(scene.root).flatMap { layer in (layer.animationKeys() ?? []).compactMap { layer.animation(forKey: $0) } }
         #expect(!all.isEmpty && all.allSatisfy { $0 is CAKeyframeAnimation })
         #expect(all.allSatisfy { $0.duration > 0 && $0.duration <= Splash.Time.goneAt })
     }
 
-    @Test func underReduceMotionTheFadesAreCutsAndTheGlowAppearsWithoutGrowing() throws {
+    @Test func underReduceMotionTheLogoShowsItsLastFrameFromTheFirstAndNothingMoves() throws {
         let scene = SplashScene(image: try image())
-        scene.play(reducesMotion: true, begin: 0, glowEnded: {}, faded: {})
+        scene.play(reducesMotion: true, begin: 0, warmed: {}, faded: {})
         #expect(scene.root.animation(forKey: "pli.splash.fade") == nil, "the splash shows whole and is cut away")
         #expect(scene.root.opacity == 1)
-        let fill = try #require(scene.fill.animation(forKey: "pli.splash.fill") as? CAKeyframeAnimation)
-        #expect(fill.duration == Splash.Time.fullEnd, "the bar still fills")
-        for halo in scene.halos {
-            #expect(halo.animation(forKey: "pli.splash.swell") == nil, "the glow does not grow")
-            let glow = try #require(halo.animation(forKey: "pli.splash.glow") as? CAKeyframeAnimation)
-            let values = (glow.values as? [NSNumber])?.map(\.doubleValue)
-            #expect(values == [0, 0, 1, 1])
-            let times = (glow.keyTimes ?? []).map { $0.doubleValue * glow.duration }
-            #expect(abs(times[2] - Splash.reducedGlowAt) < 1e-9 && times[1] > Splash.reducedGlowAt - 0.01)
+        #expect(scene.logo.running == ["pli.splash.warmth"], "only the held warmth, which times the handover")
+        let warmth = try #require(scene.logo.fill.animation(forKey: "pli.splash.warmth") as? CAKeyframeAnimation)
+        #expect(warmth.duration == Splash.Time.warmEnd)
+        let colors = try #require(warmth.values as? [CGColor])
+        #expect(colors.allSatisfy { $0 == Splash.Loader.warmFill.cgColor() })
+        #expect(scene.logo.marks.allSatisfy { $0.opacity == 1 })
+        #expect(scene.logo.ink.path == WordmarkLayerTestPaths.done(scale: 2))
+    }
+
+    /// The window's pixels at `time`, at 2x, read at points of the image counted from its top left.
+    private func frame(_ time: Double, reducesMotion: Bool = false) throws -> (CGPoint) -> (r: Int, g: Int, b: Int) {
+        let image = try SplashCapture.render(at: time, scale: 2, reducesMotion: reducesMotion, image: try image())
+        let columns = image.width, rows = image.height
+        var data = [UInt8](repeating: 0, count: columns * rows * 4)
+        let context = try #require(CGContext(
+            data: &data, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: columns, height: rows))
+        let bytes = data
+        return { point in
+            let x = Int((Splash.shadowMargin + point.x) * 2), y = Int((Splash.shadowMargin + point.y) * 2)
+            let at = (y * columns + x) * 4
+            return (Int(bytes[at + 2]), Int(bytes[at + 1]), Int(bytes[at]))
         }
     }
 
-    @Test func theCapturedFramesFollowTheTimeline() throws {
-        let sample = { (time: Double) throws -> (bar: Int, glow: Int) in
-            let frame = try SplashCapture.render(at: time, scale: 1, image: try image())
-            let rows = Int(Splash.windowSize.height), columns = Int(Splash.windowSize.width)
-            var data = [UInt8](repeating: 0, count: columns * rows * 4)
-            let context = try #require(CGContext(
-                data: &data, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
-            context.draw(frame, in: CGRect(x: 0, y: 0, width: columns, height: rows))
-            let y = Int(Splash.shadowMargin + Splash.crossing.y)
-            let lit = { (x: Int) in data[(y * columns + x) * 4 + 2] >= 240 && data[(y * columns + x) * 4 + 1] >= 205 }
-            let left = Int(Splash.shadowMargin + Splash.crossing.x - Splash.Bar.width / 2)
-            let filled = (left..<(left + Int(Splash.Bar.width))).filter(lit).count
-            let halo = Int(data[((y - 18) * columns + columns / 2) * 4 + 2])
-            return (filled, halo)
-        }
-        let early = try sample(1.0), eighth = try sample(2.2), full = try sample(3.0), glow = try sample(3.3)
-        #expect(early.bar < eighth.bar && eighth.bar < full.bar)
-        #expect(abs(Double(eighth.bar) - Splash.Bar.width / 8) < 8)
-        #expect(Double(full.bar) > Splash.Bar.width - 8)
-        #expect(glow.glow > full.glow, "the glow lights the image above the bar")
+    /// A point of the drawing, laid out upright, in the image.
+    private func onImage(_ upright: CGPoint) -> CGPoint {
+        let leaned = Logo.shear(upright), origin = Splash.Loader.origin, unit = Splash.Loader.scale
+        return CGPoint(x: origin.x + leaned.x * unit, y: origin.y + leaned.y * unit)
     }
 
-    /// The owner's call: at a glance the glow is a warm bloom around the bar, and the ring still reads through it.
-    @Test func theGlowBloomsAroundTheBarAndTheRingStillReads() throws {
-        func frame(_ time: Double) throws -> (CGPoint) -> (r: Int, g: Int, b: Int) {
-            let image = try SplashCapture.render(at: time, scale: 2, image: try image())
-            let columns = image.width, rows = image.height
-            var data = [UInt8](repeating: 0, count: columns * rows * 4)
-            let context = try #require(CGContext(
-                data: &data, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
-            context.draw(image, in: CGRect(x: 0, y: 0, width: columns, height: rows))
-            let bytes = data
-            return { point in
-                let x = Int((Splash.shadowMargin + point.x) * 2), y = Int((Splash.shadowMargin + point.y) * 2)
-                let at = (y * columns + x) * 4
-                return (Int(bytes[at + 2]), Int(bytes[at + 1]), Int(bytes[at]))
-            }
+    private func isFill(_ pixel: (r: Int, g: Int, b: Int), _ color: SRGB) -> Bool {
+        abs(pixel.r - Int(color.red)) < 8 && abs(pixel.g - Int(color.green)) < 8 && abs(pixel.b - Int(color.blue)) < 8
+    }
+
+    @Test func theCapturedFramesFollowTheRun() throws {
+        let frameBody = CGPoint(x: Logo.Frame.x + Logo.Frame.width - 3, y: Logo.Frame.height - 3)
+        let stem = CGPoint(x: 29, y: 14)
+        let eighth = try frame(Splash.Time.firstEighthEnd), full = try frame(Splash.Time.fullEnd), warm = try frame(Splash.Time.warmEnd)
+        #expect(!isFill(eighth(onImage(stem)), Splash.Loader.fill), "the l waits for the fast part")
+        #expect(isFill(full(onImage(stem)), Splash.Loader.fill) && isFill(full(onImage(frameBody)), Splash.Loader.fill))
+        #expect(isFill(warm(onImage(frameBody)), Splash.Loader.warmFill))
+        let output = Logo.output[0]
+        let hole = full(onImage(CGPoint(x: Logo.Frame.x + output.x + output.width / 2, y: output.midline)))
+        #expect(!isFill(hole, Splash.Loader.fill), "the output is cut from the fill and shows the photograph")
+        for (index, hue) in Splash.Loader.hues.enumerated() {
+            let size = Logo.Shapes.size
+            let width = index == 2 ? Logo.Shapes.triangleWidth : size
+            let center = CGPoint(x: Logo.Frame.x + Logo.Shapes.x[index] + width / 2, y: Logo.Shapes.midline + (index == 2 ? size / 6 : 0))
+            let pixel = full(onImage(center))
+            #expect(abs(pixel.r - Int(hue.red)) < 12 && abs(pixel.g - Int(hue.green)) < 12 && abs(pixel.b - Int(hue.blue)) < 12, "shape \(index) in \(hue)")
         }
-        let before = try frame(Splash.Time.fullEnd), after = try frame(Splash.Time.glowEnd)
-        let bar = Splash.crossing
-        for rise in [6.0, 14.0] {
-            let point = CGPoint(x: bar.x - 30, y: bar.y - rise)
-            let (was, now) = (before(point), after(point))
-            #expect(now.r - was.r >= 60 && now.g - was.g >= 40, "\(rise) pt above the bar the bloom lifts the mist by a clear step")
-            #expect(now.r - now.b >= 70, "and what it lifts to is warm")
-        }
-        let far = CGPoint(x: bar.x - 30, y: bar.y - 70)
-        #expect(abs(after(far).r - before(far).r) < 25, "the bloom does not reach the sky")
-        // The ring's left stroke, at its widest, keeps a step above the glow beside it.
-        let ringLeft = Splash.center.x + Splash.innerCircleOffset.x - Splash.innerCircleDiameter / 2
-        let row = Splash.center.y - Splash.innerCircleOffset.y
-        let stroke = stride(from: -2.0, through: 2.0, by: 0.5).map { after(CGPoint(x: ringLeft + $0, y: row)).r }.max() ?? 0
-        let beside = after(CGPoint(x: ringLeft + 8, y: row)).r
-        #expect(stroke - beside >= 10, "the ring stays drawn through the glow")
-        #expect(stroke >= 215)
+    }
+
+    @Test func underReduceMotionTheFirstFrameIsTheLast() throws {
+        let first = try frame(0.05, reducesMotion: true)
+        let body = CGPoint(x: Logo.Frame.x + Logo.Frame.width - 3, y: Logo.Frame.height - 3)
+        #expect(isFill(first(onImage(body)), Splash.Loader.warmFill))
+        #expect(isFill(first(onImage(CGPoint(x: 29, y: 14))), Splash.Loader.warmFill))
+    }
+}
+
+/// The run's last drawing at a scale, as the layer builds it.
+@MainActor enum WordmarkLayerTestPaths {
+    static func done(scale: CGFloat) -> CGPath? {
+        var transform = CGAffineTransform(scaleX: scale, y: scale)
+        return WordmarkLayer.drawing(.done).copy(using: &transform)
     }
 }
 
@@ -304,7 +335,7 @@ private func layers(_ root: CALayer) -> [CALayer] {
         #expect(events == ["handoff", "end"], "nothing runs twice")
     }
 
-    @Test func theGlowsEndHandsOverEarlyAndTheSplashStaysUp() throws {
+    @Test func theWarmthsEndHandsOverEarlyAndTheSplashStaysUp() throws {
         let wakes = Wakes()
         let splash = try controller(wakes)
         var events: [String] = []
@@ -365,7 +396,7 @@ private func layers(_ root: CALayer) -> [CALayer] {
             window = splash.window
             root = scene.root
             picture = scene.picture
-            fill = scene.fill
+            fill = scene.logo.fill
             image = scene.picture.contents as! CGImage?
             #expect(window != nil && root != nil && picture != nil && fill != nil && image != nil, "they exist while the splash shows")
             splash.finish()

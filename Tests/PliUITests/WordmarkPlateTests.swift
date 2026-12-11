@@ -125,7 +125,7 @@ import Testing
         view.palette = appearance
         let opposite = appearance.opposite.tokens
         #expect(view.plate.foot.fillColor == opposite[.surface])
-        #expect(view.wordmark.fillColor == opposite[.text])
+        #expect(view.wordmark.color == opposite[.text])
         #expect(view.wordmark.appearance == appearance.opposite)
         #expect(view.plate.animationKeys() == nil && view.plate.foot.animationKeys() == nil && view.wordmark.animationKeys() == nil)
         #expect(view.plate.foot.action(forKey: "fillColor") == nil)
@@ -142,10 +142,10 @@ import Testing
         view.plate.isHighlighted = true
         view.palette = .day
         #expect(view.plate.foot.fillColor == AppearanceTokens.graphite[.surface])
-        #expect(view.wordmark.fillColor == AppearanceTokens.graphite[.accentText])
+        #expect(view.wordmark.color == AppearanceTokens.graphite[.accentText])
         view.palette = .graphite
         #expect(view.plate.foot.fillColor == AppearanceTokens.day[.surface])
-        #expect(view.wordmark.fillColor == AppearanceTokens.day[.accentText])
+        #expect(view.wordmark.color == AppearanceTokens.day[.accentText])
         #expect(view.plate.animationKeys() == nil)
     }
 
@@ -173,41 +173,40 @@ import Testing
         #expect(abs((right - left) - 2 * offset.width) < 0.005)
     }
 
-    /// The recorded center is measured, not typed in: the centroid of the filled area of the drawing's three paths,
-    /// holes subtracted, from the same data the layer draws.
-    @Test func theRecordedOpticalCenterIsTheCentroidOfTheFilledArea() throws {
+    /// The recorded center is measured, not typed in: the centroid of the filled area of the logo at rest, the
+    /// letters and the frame with its prompt cut out, from the same paths the layer draws.
+    @Test func theRecordedOpticalCenterIsTheCentroidOfTheFilledArea() {
         var area = 0.0, sumX = 0.0, sumY = 0.0
-        for data in WordmarkLayer.pathData {
-            var polygons: [[CGPoint]] = []
-            var current = CGPoint.zero
-            for element in try SVGPathData.parse(data) {
-                switch element {
-                case .move(let point):
-                    polygons.append([point])
-                    current = point
-                case .line(let point):
-                    polygons[polygons.count - 1].append(point)
-                    current = point
-                case .curve(let a, let b, let end):
-                    let steps = 400
-                    for step in 1...steps {
-                        let t = CGFloat(step) / CGFloat(steps), u = 1 - t
-                        polygons[polygons.count - 1].append(CGPoint(
-                            x: u * u * u * current.x + 3 * u * u * t * a.x + 3 * u * t * t * b.x + t * t * t * end.x,
-                            y: u * u * u * current.y + 3 * u * u * t * a.y + 3 * u * t * t * b.y + t * t * t * end.y))
-                    }
-                    current = end
-                case .close:
-                    break
+        var polygons: [[CGPoint]] = []
+        var current = CGPoint.zero
+        WordmarkLayer.drawing(.rest).applyWithBlock { pointer in
+            let element = pointer.pointee
+            switch element.type {
+            case .moveToPoint:
+                current = element.points[0]
+                polygons.append([current])
+            case .addLineToPoint:
+                current = element.points[0]
+                polygons[polygons.count - 1].append(current)
+            case .addCurveToPoint:
+                let (a, b, end) = (element.points[0], element.points[1], element.points[2])
+                for step in 1...400 {
+                    let t = CGFloat(step) / 400, u = 1 - t
+                    polygons[polygons.count - 1].append(CGPoint(
+                        x: u * u * u * current.x + 3 * u * u * t * a.x + 3 * u * t * t * b.x + t * t * t * end.x,
+                        y: u * u * u * current.y + 3 * u * u * t * a.y + 3 * u * t * t * b.y + t * t * t * end.y))
                 }
+                current = end
+            default:
+                break
             }
-            for polygon in polygons {
-                for (from, to) in zip(polygon, polygon.dropFirst() + [polygon[0]]) {
-                    let cross = Double(from.x * to.y - to.x * from.y)
-                    area += cross / 2
-                    sumX += Double(from.x + to.x) * cross
-                    sumY += Double(from.y + to.y) * cross
-                }
+        }
+        for polygon in polygons {
+            for (from, to) in zip(polygon, polygon.dropFirst() + [polygon[0]]) {
+                let cross = Double(from.x * to.y - to.x * from.y)
+                area += cross / 2
+                sumX += Double(from.x + to.x) * cross
+                sumY += Double(from.y + to.y) * cross
             }
         }
         let center = CGPoint(x: sumX / (6 * area), y: sumY / (6 * area))
@@ -318,13 +317,13 @@ import Testing
         let corner = CGPoint(x: 1, y: button.bounds.height - 1)
         button.mouseEntered(with: event(.mouseEntered, in: stage, at: corner))
         #expect(!button.isHovered)
-        #expect(view.wordmark.fillColor == appearance.opposite.tokens[.text])
+        #expect(view.wordmark.color == appearance.opposite.tokens[.text])
         button.mouseMoved(with: event(.mouseMoved, in: stage, at: CGPoint(x: button.bounds.midX, y: button.bounds.midY)))
         #expect(button.isHovered)
-        #expect(view.wordmark.fillColor == appearance.opposite.tokens[.accentText])
+        #expect(view.wordmark.color == appearance.opposite.tokens[.accentText])
         button.mouseMoved(with: event(.mouseMoved, in: stage, at: corner))
         #expect(!button.isHovered, "moving out into the corner ends the hover")
-        #expect(view.wordmark.fillColor == appearance.opposite.tokens[.text])
+        #expect(view.wordmark.color == appearance.opposite.tokens[.text])
     }
 
     @Test func aClickInTheCutCornerDoesNothing() {
@@ -364,11 +363,11 @@ import Testing
         view.palette = appearance
         let opposite = appearance.opposite.tokens
         view.wordmarkButton.mouseEntered(with: event(.mouseEntered, in: stage))
-        #expect(view.wordmark.fillColor == opposite[.accentText])
+        #expect(view.wordmark.color == opposite[.accentText])
         #expect(view.plate.foot.fillColor == opposite[.surface])
         #expect(view.wordmark.animationKeys() == nil)
         view.wordmarkButton.mouseExited(with: event(.mouseExited, in: stage))
-        #expect(view.wordmark.fillColor == opposite[.text])
+        #expect(view.wordmark.color == opposite[.text])
     }
 
     @Test(arguments: Appearance.allCases)
@@ -386,7 +385,7 @@ import Testing
         #expect(ring.frame == button.bounds.insetBy(dx: Metrics.Sidebar.rowInset, dy: Metrics.Sidebar.rowInset))
         #expect(ring.cornerRadius == Metrics.Sidebar.rowRadius)
         #expect(button.layer?.borderWidth == 0, "nothing runs along the card's own corners")
-        #expect(view.wordmark.fillColor == appearance.opposite.tokens[.accentText])
+        #expect(view.wordmark.color == appearance.opposite.tokens[.accentText])
         _ = button.resignFirstResponder()
         #expect(ring.borderWidth == 0)
     }

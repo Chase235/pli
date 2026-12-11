@@ -1,11 +1,20 @@
 import AppKit
 
-/// The gauges' click target. The pointer turns to a hand over it, and nothing runs while it rests.
+/// The gauges' click target. The pointer turns to a hand over it, and nothing runs while it rests. Off, in a room
+/// whose dials open no card, it takes no hand, no hover and no click.
 @MainActor
 final class UsageButton: NSView {
     var onActivate: (() -> Void)?
     var onHighlight: ((Bool) -> Void)?
     private(set) var isHovered = false
+    var isEnabled = true {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            if !isEnabled { setHovered(false) }
+            setAccessibilityEnabled(isEnabled)
+            window?.invalidateCursorRects(for: self)
+        }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -19,10 +28,12 @@ final class UsageButton: NSView {
 
     override var isFlipped: Bool { true }
 
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func resetCursorRects() {
+        if isEnabled { addCursorRect(bounds, cursor: .pointingHand) }
+    }
 
     func setHovered(_ hovered: Bool) {
-        guard hovered != isHovered else { return }
+        guard hovered != isHovered, !hovered || isEnabled else { return }
         isHovered = hovered
         onHighlight?(hovered)
     }
@@ -32,10 +43,11 @@ final class UsageButton: NSView {
     override func mouseDown(with event: NSEvent) {}
 
     override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onActivate?() }
+        if isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) { onActivate?() }
     }
 
     override func accessibilityPerformPress() -> Bool {
+        guard isEnabled else { return false }
         onActivate?()
         return true
     }

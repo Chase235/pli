@@ -97,6 +97,8 @@ public enum SidebarCapture {
             case .rowHover:
                 controller.pointerEntered(.frame(host.summaries[1].id))
             case .wordmarkHover:
+                // A still shows the hover run's held frame.
+                view.wordmark.reducesMotion = { true }
                 view.plate.isHighlighted = true
             case .frameRenameEditing:
                 controller.beginRename(frame: host.summaries[2].id)
@@ -118,9 +120,14 @@ public enum SidebarCapture {
 
     /// The stage's card with `overlay` over it on the card's frame, as a navigator draws over the sidebar.
     static func render(_ stage: Stage, overlay: CALayer, scale: CGFloat = 2) throws(SidebarCaptureError) -> CGImage {
+        try render(stage.view, overlay: overlay, scale: scale)
+    }
+
+    /// Any sidebar's card, such as one on a host a test made, with `overlay` over it.
+    static func render(_ view: SidebarView, overlay: CALayer? = nil, scale: CGFloat = 2) throws(SidebarCaptureError) -> CGImage {
         try snapshot(
-            stage.view.cardView.card, overlay: overlay, size: CGSize(width: size.width + 20, height: size.height + 20), scale: scale,
-            appearance: stage.view.palette)
+            view.cardView.card, overlay: overlay, size: CGSize(width: size.width + 20, height: size.height + 20), scale: scale,
+            appearance: view.palette)
     }
 
     private static func snapshot(

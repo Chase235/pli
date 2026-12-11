@@ -41,35 +41,31 @@ private final class Completion: NSObject, CAAnimationDelegate {
     }
 }
 
-/// The splash's layers, from the bottom: three shadow plates, the image, the bar's track, the glow's halos and the
-/// fill. Points count up from the bottom left, as in a window's own layer tree. The whole scene is one window-sized
-/// root, so fading its opacity fades the shadow with the image. Every shadow and halo casts from a `shadowPath`, and
-/// nothing is rasterized.
+/// The splash's layers, from the bottom: three shadow plates, the image and the logo. Points count up from the bottom
+/// left, as in a window's own layer tree. The whole scene is one window-sized root, so fading its opacity fades the
+/// shadow with the image. Every shadow casts from a `shadowPath`, and nothing is rasterized.
 @MainActor
 final class SplashScene {
     let root: CALayer
     let plates: [CALayer]
     let picture: CALayer
-    let track: CALayer
-    let halos: [CALayer]
-    let fill: CALayer
+    let logo: WordmarkLayer
 
     private let margin = Splash.shadowMargin
-    private var bar: CGRect {
-        let center = CGPoint(x: margin + Splash.crossing.x, y: margin + Splash.size.height - Splash.crossing.y)
-        return CGRect(
-            x: center.x - Splash.Bar.width / 2, y: center.y - Splash.Bar.height / 2, width: Splash.Bar.width, height: Splash.Bar.height)
-    }
 
     var imageRect: CGRect { CGRect(origin: CGPoint(x: margin, y: margin), size: Splash.size) }
+
+    /// The logo's box in the root, counted up from the bottom.
+    var logoRect: CGRect {
+        let size = Splash.Loader.size, origin = Splash.Loader.origin
+        return CGRect(x: margin + origin.x, y: margin + Splash.size.height - origin.y - size.height, width: size.width, height: size.height)
+    }
 
     init(image: CGImage?) {
         root = QuietLayer()
         picture = QuietLayer()
-        track = QuietLayer()
-        fill = QuietLayer()
+        logo = WordmarkLayer(scale: Splash.Loader.scale)
         plates = Splash.shadow.map { _ in QuietLayer() }
-        halos = Splash.Glow.halos.map { _ in QuietLayer() }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         root.anchorPoint = .zero
@@ -77,14 +73,13 @@ final class SplashScene {
         root.position = .zero
         buildShadows()
         buildPicture(image)
-        buildBar()
+        buildLogo()
         CATransaction.commit()
     }
 
-    private func place(_ layer: CALayer, in rect: CGRect, anchor: CGPoint = CGPoint(x: 0.5, y: 0.5)) {
-        layer.anchorPoint = anchor
+    private func place(_ layer: CALayer, in rect: CGRect) {
         layer.bounds = CGRect(origin: .zero, size: rect.size)
-        layer.position = CGPoint(x: rect.minX + rect.width * anchor.x, y: rect.minY + rect.height * anchor.y)
+        layer.position = CGPoint(x: rect.midX, y: rect.midY)
     }
 
     private func buildShadows() {
@@ -113,50 +108,28 @@ final class SplashScene {
         root.addSublayer(picture)
     }
 
-    private func buildBar() {
-        let capsule = Splash.Bar.height / 2
-        place(track, in: bar)
-        track.backgroundColor = Splash.Bar.track.cgColor(alpha: Splash.Bar.trackAlpha)
-        track.cornerRadius = capsule
-        root.addSublayer(track)
-        for (halo, spec) in zip(halos, Splash.Glow.halos) {
-            place(halo, in: bar)
-            let outset = CGRect(origin: .zero, size: bar.size).insetBy(dx: -spec.spread, dy: -spec.spread)
-            halo.shadowPath = CGPath(roundedRect: outset, cornerWidth: outset.height / 2, cornerHeight: outset.height / 2, transform: nil)
-            halo.shadowColor = Splash.Glow.color.cgColor()
-            halo.shadowOpacity = Float(spec.alpha)
-            halo.shadowRadius = spec.shadowRadius
-            halo.shadowOffset = .zero
-            root.addSublayer(halo)
-        }
-        place(fill, in: bar, anchor: CGPoint(x: 0, y: 0.5))
-        fill.backgroundColor = Splash.Bar.fill.cgColor()
-        fill.cornerRadius = capsule
-        root.addSublayer(fill)
+    private func buildLogo() {
+        let loader = Splash.Loader.self
+        logo.paint(
+            ink: loader.track.cgColor(alpha: loader.trackAlpha), fill: loader.fill.cgColor(), hues: loader.hues.map { $0.cgColor() })
+        logo.frame = logoRect
+        root.addSublayer(logo)
+        logo.layoutIfNeeded()
     }
 
-    /// Hands every motion to Core Animation, from `begin`, in the root's own time. `glowEnded` runs when the glow's
-    /// animation ends and `faded` when the fade out does. Under Reduce Motion the fades are cuts, so the splash shows
-    /// whole from its first frame and the controller's wake removes it, and the glow cuts in without growing. The
-    /// glow's animation still runs to its end, so `glowEnded` comes at the same moment.
-    func play(reducesMotion: Bool, begin: CFTimeInterval, glowEnded: @escaping @MainActor () -> Void, faded: @escaping @MainActor () -> Void) {
-        let fillKeys = Splash.keyframes(.fill)
-        let glowKeys = Splash.keyframes(.glow)
-        let width = Splash.Bar.width
+    /// Hands every motion to Core Animation, from `begin`, in the root's own time. `warmed` runs when the fill's warmth
+    /// ends and `faded` when the fade out does. Under Reduce Motion the logo shows its last frame from the first, warm,
+    /// and the fades are cuts, so the controller's wake removes the splash. The warmth's animation still runs to its
+    /// end, held at its last value, so `warmed` comes at the same moment.
+    func play(reducesMotion: Bool, begin: CFTimeInterval, warmed: @escaping @MainActor () -> Void, faded: @escaping @MainActor () -> Void) {
+        let warmKeys = Splash.keyframes(.warmth)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        fill.add(
-            animation("bounds.size.width", fillKeys, begin: begin) { $0 * width }, forKey: "pli.splash.fill")
-        let glow = reducesMotion ? cut(glowKeys, at: Splash.reducedGlowAt) : glowKeys
-        let warmth = animation("backgroundColor", glow, begin: begin) { Self.warmer($0) }
-        warmth.delegate = Completion(glowEnded)
-        fill.add(warmth, forKey: "pli.splash.warmth")
-        for halo in halos {
-            halo.add(animation("opacity", glow, begin: begin) { $0 }, forKey: "pli.splash.glow")
-            if !reducesMotion {
-                halo.add(animation("transform.scale.y", glow, begin: begin) { 0.1 + 0.9 * $0 }, forKey: "pli.splash.swell")
-            }
-        }
+        if reducesMotion { logo.hold() } else { logo.play(.splash, begin: begin) }
+        logo.fill.fillColor = Self.warmer(1)
+        let warmth = animation("fillColor", reducesMotion ? held(warmKeys) : warmKeys, begin: begin) { Self.warmer($0) }
+        warmth.delegate = Completion(warmed)
+        logo.fill.add(warmth, forKey: "pli.splash.warmth")
         if !reducesMotion {
             let fade = animation("opacity", Splash.keyframes(.opacity), begin: begin) { $0 }
             fade.delegate = Completion(faded)
@@ -165,11 +138,11 @@ final class SplashScene {
         CATransaction.commit()
     }
 
-    private func cut(_ keys: Splash.Keyframes, at time: TimeInterval) -> Splash.Keyframes {
-        let edge = 0.001
+    /// The same span, held at its last value throughout.
+    private func held(_ keys: Splash.Keyframes) -> Splash.Keyframes {
+        let last = keys.values.last ?? 1
         return Splash.Keyframes(
-            times: [0, time - edge, time, keys.duration], values: [0, 0, keys.values.last ?? 1, keys.values.last ?? 1],
-            curves: Array(repeating: TimingCurve(x1: 0, y1: 0, x2: 1, y2: 1), count: 3))
+            times: [0, keys.duration], values: [last, last], curves: [TimingCurve(x1: 0, y1: 0, x2: 1, y2: 1)])
     }
 
     private func animation(
@@ -186,9 +159,9 @@ final class SplashScene {
         return animation
     }
 
-    private static func warmer(_ glow: CGFloat) -> CGColor {
-        let (from, to) = (Splash.Bar.fill, Splash.Bar.warmFill)
-        func mix(_ a: UInt8, _ b: UInt8) -> CGFloat { (CGFloat(a) + (CGFloat(b) - CGFloat(a)) * glow) / 255 }
+    static func warmer(_ warmth: CGFloat) -> CGColor {
+        let (from, to) = (Splash.Loader.fill, Splash.Loader.warmFill)
+        func mix(_ a: UInt8, _ b: UInt8) -> CGFloat { (CGFloat(a) + (CGFloat(b) - CGFloat(a)) * warmth) / 255 }
         return CGColor(srgbRed: mix(from.red, to.red), green: mix(from.green, to.green), blue: mix(from.blue, to.blue), alpha: 1)
     }
 }

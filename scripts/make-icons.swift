@@ -73,18 +73,19 @@ func continuous(_ rect: CGRect, radius r: CGFloat) -> CGPath {
     return path
 }
 
-/// The wordmark's three paths from Resources/pli-wordmark.svg, read from the file so the icon and the app cannot differ.
+/// Logo A's four paths from Resources/pli-logo.svg, the letters and the frame, read from the file so the icon and the
+/// app cannot differ. The letters sit where the wordmark sat and the frame runs on to their right.
 func wordmark() -> CGPath {
-    let file = root.appending(path: "Resources/pli-wordmark.svg")
+    let file = root.appending(path: "Resources/pli-logo.svg")
     guard let svg = try? String(contentsOf: file, encoding: .utf8) else { fail("cannot read \(file.path)") }
     let paths = svg.components(separatedBy: " d=\"").dropFirst().compactMap { $0.components(separatedBy: "\"").first }
-    guard paths.count == 3 else { fail("the wordmark should hold three paths, found \(paths.count)") }
+    guard paths.count == 4 else { fail("the logo should hold four paths, found \(paths.count)") }
     let out = CGMutablePath()
     for data in paths { out.addPath(parse(data)) }
     return out
 }
 
-/// Move, line, horizontal, vertical, cubic and close, absolute, as the wordmark's source writes them.
+/// Move, line, horizontal, vertical, cubic and close, absolute, as the logo's source writes them.
 func parse(_ data: String) -> CGPath {
     var tokens: [String] = []
     var number = ""

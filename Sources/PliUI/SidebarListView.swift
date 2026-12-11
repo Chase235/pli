@@ -105,6 +105,7 @@ final class SidebarListView: NSView, NSTextFieldDelegate {
         controller.commitOpenRename()
         let point = cardPoint(event)
         pressed = controller.target(at: point)
+        pressedInHeader = controller.inHeader(point)
         if let pressed { controller.pressed(pressed, at: point) }
     }
 
@@ -116,13 +117,19 @@ final class SidebarListView: NSView, NSTextFieldDelegate {
         guard let controller else { return }
         let point = cardPoint(event)
         let target = pressed
+        let inHeader = pressedInHeader
         pressed = nil
-        guard !controller.released(at: point), let target, controller.target(at: point) == target else { return }
+        pressedInHeader = false
+        guard !controller.released(at: point) else { return }
+        if inHeader, controller.clickHeader(at: point) { return }
+        guard let target, controller.target(at: point) == target else { return }
         controller.click(
             target, command: event.modifierFlags.contains(.command), shift: event.modifierFlags.contains(.shift), clicks: event.clickCount)
     }
 
     private var pressed: SidebarTarget?
+    /// A press that began in the navigator's header, whose release there the navigator may take.
+    private var pressedInHeader = false
 
     override func scrollWheel(with event: NSEvent) {
         let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 10

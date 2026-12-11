@@ -36,8 +36,9 @@ import Testing
         var active: SessionPlace?
         var opened: [(NewLeaf, SessionPlace?)] = []
         var dark = true
+        var room = Room.work
         lazy var flow = NewFrameFlow(
-            picker: { [unowned self] in picker }, folders: panel, home: "/Users/owner",
+            picker: { [unowned self] in picker }, folders: panel, home: "/Users/owner", room: { [unowned self] in room },
             favorites: { [unowned self] in favorites }, setFavorites: { [unowned self] in favorites = $0 },
             active: { [unowned self] in active }, dark: { [unowned self] in dark }, window: { nil },
             repository: { path in path.hasPrefix("/Users/owner/src/atlas") ? "/Users/owner/src/atlas" : nil },

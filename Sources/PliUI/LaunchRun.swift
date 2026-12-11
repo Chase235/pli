@@ -17,7 +17,7 @@ final class LaunchRun {
     }
 
     static let duringSplash = 3.0
-    static let duringGlow = 3.3
+    static let duringWarmth = 3.3
     static let duringHandoff = 3.9
     static let afterSplash = 5.0
     static let deadline = 60.0
@@ -72,8 +72,8 @@ final class LaunchRun {
             wake(after: Self.duringHandoff) { [self] in
                 report("as the main window enters full screen, \(Self.duringHandoff) s in", usage: Self.sample(smoke, sessions))
             }
-            wake(after: Self.duringGlow) { [self] in
-                report("during the glow, \(Self.duringGlow) s in", usage: Self.sample(smoke, sessions))
+            wake(after: Self.duringWarmth) { [self] in
+                report("as the fill warms, \(Self.duringWarmth) s in", usage: Self.sample(smoke, sessions))
             }
         case .fullScreen, .windowed:
             typeALine()

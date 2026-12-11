@@ -2,7 +2,8 @@ import Foundation
 import PliGit
 
 /// SPEC 11.12 sets when the gauges ask: at start, after a frame finishes a reply, and on a slow period, or, for a room
-/// with no period, when it shows instead of at start and on the period. Two asks never
+/// with no period, when it shows instead of at start and on the period. A monitor that asks only `whileShown` asks when
+/// its room shows and on its period until the room leaves, and never before it first shows. Two asks never
 /// fall inside `spacing`, and a reply that lands inside it waits for the spacing to pass instead of being dropped. A
 /// failed ask holds the next one for `backoff`, which doubles to `longestBackoff`: the usage endpoint answers 429 when a
 /// login asks too often, and every Claude Code session on that login shares its limit with pli.
@@ -23,6 +24,7 @@ final class UsageMonitor {
     private let clock: @Sendable () -> Date
     private let spacing: Duration
     private let period: Duration?
+    private let whileShown: Bool
     private let firstBackoff: Duration
     private let longestBackoff: Duration
     private(set) var backoff: Duration
@@ -34,13 +36,14 @@ final class UsageMonitor {
     private var lastAsked: ContinuousClock.Instant?
 
     init(
-        fetch: @escaping Fetch, spacing: Duration = .seconds(300), period: Duration? = .seconds(900),
+        fetch: @escaping Fetch, spacing: Duration = .seconds(300), period: Duration? = .seconds(900), whileShown: Bool = false,
         backoff: Duration = .seconds(900), longestBackoff: Duration = .seconds(3600), clock: @escaping @Sendable () -> Date = Date.init
     ) {
         self.fetch = fetch
         self.clock = clock
         self.spacing = spacing
         self.period = period
+        self.whileShown = whileShown
         firstBackoff = backoff
         self.longestBackoff = longestBackoff
         self.backoff = backoff
@@ -48,10 +51,16 @@ final class UsageMonitor {
 
     func observe(_ handler: @escaping @MainActor (State) -> Void) -> Observation { changes.add(handler) }
 
-    /// A monitor with no period never asks while its room is out of sight; ``shown()`` asks for it.
+    /// A monitor with no period, or one that asks only while shown, never asks while its room is out of sight;
+    /// ``shown()`` asks for it.
     func start() {
-        guard let period else { return }
+        guard period != nil, !whileShown else { return }
         refresh()
+        tick()
+    }
+
+    private func tick() {
+        guard let period, ticking == nil else { return }
         ticking = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: period)
@@ -61,11 +70,24 @@ final class UsageMonitor {
     }
 
     var isTicking: Bool { ticking != nil }
+    var isAsking: Bool { asking != nil }
 
-    /// Its room came on screen. A monitor with no period asks now, within the spacing; one with a period leaves it to
-    /// the period.
+    /// Its room came on screen. A monitor with no period asks now, within the spacing; one that asks only while shown
+    /// asks now and starts its period; any other leaves it to the period.
     func shown() {
-        if period == nil { refresh() }
+        if whileShown {
+            refresh()
+            tick()
+        } else if period == nil {
+            refresh()
+        }
+    }
+
+    /// Its room left the screen. One that asks only while shown stops its period; an ask under way still lands.
+    func hidden() {
+        guard whileShown else { return }
+        ticking?.cancel()
+        ticking = nil
     }
 
     func stop() {

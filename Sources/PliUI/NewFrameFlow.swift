@@ -45,6 +45,7 @@ final class NewFrameFlow {
     private let picker: () -> (any NewFramePicking)?
     private let folders: any FolderChoosing
     private let home: String
+    private let room: () -> Room?
     private let favorites: () -> [Favorite]
     private let setFavorites: ([Favorite]) -> Void
     private let active: () -> SessionPlace?
@@ -54,7 +55,7 @@ final class NewFrameFlow {
     private let open: (NewLeaf, SessionPlace?) -> Void
 
     init(
-        picker: @escaping () -> (any NewFramePicking)?, folders: any FolderChoosing, home: String,
+        picker: @escaping () -> (any NewFramePicking)?, folders: any FolderChoosing, home: String, room: @escaping () -> Room?,
         favorites: @escaping () -> [Favorite], setFavorites: @escaping ([Favorite]) -> Void, active: @escaping () -> SessionPlace?,
         dark: @escaping () -> Bool, window: @escaping () -> NSWindow?, repository: @escaping @Sendable (String) async -> String?,
         open: @escaping (NewLeaf, SessionPlace?) -> Void
@@ -62,6 +63,7 @@ final class NewFrameFlow {
         self.picker = picker
         self.folders = folders
         self.home = home
+        self.room = room
         self.favorites = favorites
         self.setFavorites = setFavorites
         self.active = active
@@ -71,8 +73,10 @@ final class NewFrameFlow {
         self.open = open
     }
 
-    /// With no window to hold the list, the frame opens where the active one works, as before the list.
+    /// With no window to hold the list, the frame opens where the active one works, as before the list. A room that
+    /// holds no frames asks nothing.
     func start(_ kind: NewLeaf) {
+        if let room = room(), RoomCatalog.content(of: room) != .frames { return }
         guard let picker = picker() else {
             open(kind, nil)
             return

@@ -9,6 +9,15 @@ import PliState
 import PliTerminal
 import UniformTypeIdentifiers
 
+/// What the canvas shows in place of frames while a room of one content kind is on screen: a view the canvas hosts, told
+/// when its room arrives and when it leaves.
+@MainActor
+protocol RoomContentPresenter: AnyObject {
+    var contentView: NSView { get }
+    func shown()
+    func hidden()
+}
+
 /// The app delegate: one window that enters native full screen at launch, the session manager, and the commands it
 /// owns. Quitting leaves every session running in its helper.
 @MainActor
@@ -18,7 +27,7 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
     let manager: SessionManager
     /// The state marks every surface follows, one per session, kept in step with the helpers' agent states.
     public let marks: SessionMarks
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     let appearance: AppearanceModel
     private var appearanceObservation: Observation?
     private let capturePath: String?
@@ -49,7 +58,13 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
     private var remoteObservation: Observation?
     private var menuRebuild: DispatchWorkItem?
     /// One monitor per room, each reading its own login (SPEC 11.12 and 11.13).
-    private var usage: [Room: UsageMonitor] = [:]
+    private(set) var usage: [Room: UsageMonitor] = [:]
+    /// The room the gauges last showed, whose monitor hears when it leaves.
+    private var shownRoom: Room?
+    private var contentCommands: [(content: RoomContent, commands: [Command])] = []
+    private var presenters: [RoomContent: any RoomContentPresenter] = [:]
+    /// The content whose presenter holds the canvas now.
+    private var presented: RoomContent?
     private var usageObservation: Observation?
     private var openRequests: OpenRequests?
     private var newFramePicker: NewFramePicker?
@@ -57,6 +72,7 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
     /// Cmd-T and Cmd-Shift-T ask where first (SPEC 6.2).
     private lazy var newFrames = NewFrameFlow(
         picker: { [weak self] in self?.makeNewFramePicker() }, folders: SystemFolderPanel(), home: manager.environment.home,
+        room: { [weak manager] in manager?.room },
         favorites: { [weak manager] in manager?.favorites ?? [] }, setFavorites: { [weak manager] in manager?.setFavorites($0) },
         active: { [weak manager] in manager?.activePlace }, dark: { [weak appearance] in appearance?.appearance.isDark ?? true },
         window: { [weak self] in self?.window },
@@ -91,21 +107,81 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
             show: { [weak self] in self?.quitPresenter?.open() }, hide: { [weak self] in self?.quitPresenter?.close() })
         registerCommands()
         manager.onSidebarVisibilityChange = { [weak self] hidden in self?.registerSidebarToggle(hidden: hidden) }
-        manager.onRoomChange = { [weak self] room in self?.show(room) }
+        manager.onRoomChange = { [weak self] room in
+            // Only a room the saved state or the owner chose is kept, never the placeholder before the state loads.
+            if RoomCatalog.content(of: room) == .frames { self?.defaults.set(room.id, forKey: Self.framesRoomKey) }
+            self?.show(room)
+        }
         manager.onReplyFinished = { [weak self] room in self?.usage[room]?.refresh() }
+        if let id = defaults.string(forKey: Self.framesRoomKey) { manager.remember(framesRoom: Room(id)) }
         show(manager.room)
     }
 
-    /// The room decides the palette, and the gauges read its login (SPEC 11.13).
+    /// The defaults key for the room of frames last on screen, which `pli open` uses after a launch into a room
+    /// without frames.
+    static let framesRoomKey = "framesRoom"
+
+    /// The room decides the palette, and the gauges read its login (SPEC 11.13). The gauges open the usage card only in
+    /// a room of frames, as Show Usage does.
     private func show(_ room: Room) {
         appearance.show(RoomCatalog.appearance(of: room))
-        if let spec = RoomCatalog.spec(room) { canvas?.sidebar.gauges.titles = spec.dials.titles }
+        registerContentCommands()
+        if let spec = RoomCatalog.spec(room) {
+            canvas?.sidebar.gauges.titles = spec.dials.titles
+            canvas?.sidebar.gauges.warns = spec.dials.warns
+        }
+        canvas?.sidebar.usageButton.isEnabled = RoomCatalog.content(of: room) == .frames
+        presentRoomContent()
+        if let left = shownRoom, left != room { usage[left]?.hidden() }
+        shownRoom = room
         guard let monitor = usage[room] else { return }
         monitor.shown()
         canvas?.sidebar.showUsage(monitor.state)
         usageObservation = monitor.observe { [weak self] state in
             self?.canvas?.sidebar.showUsage(state)
         }
+    }
+
+    /// Hosts `presenter`'s view in place of frames whenever a room holding `content` shows.
+    func setPresenter(_ presenter: any RoomContentPresenter, for content: RoomContent) {
+        presenters[content] = presenter
+        presentRoomContent()
+    }
+
+    /// Whether the main window is on screen and done with its launch's move into full screen.
+    private var windowSettled: Bool { mainWindowShown && !holdingForLaunch && !movingFullScreen }
+
+    /// The shown room's presenter takes the canvas once there is one, and the one before it leaves. A presenter arrives
+    /// only once the window is settled, so its arrival plays where the owner sees it rather than behind the splash or
+    /// under the window's move into full screen; one leaving never waits.
+    private func presentRoomContent() {
+        guard let canvas else { return }
+        let content = RoomCatalog.content(of: manager.room)
+        let next = presenters[content] == nil || !windowSettled ? nil : content
+        guard next != presented else { return }
+        if let presented { presenters[presented]?.hidden() }
+        presented = next
+        let presenter = next.flatMap { presenters[$0] }
+        canvas.showRoomContent(presenter?.contentView)
+        guard let presenter else { return }
+        presenter.shown()
+        // The gauges draw the arriving room's own reading, which plays whatever its arrival asked of them.
+        if let monitor = usage[manager.room] { canvas.sidebar.showUsage(monitor.state) }
+    }
+
+    /// `pli open` opens its frame in the room on screen, or from a room that holds no frames, in the room of frames the
+    /// owner was last in, which comes on screen.
+    func openRequested(_ place: SessionPlace) {
+        guard let controller = canvas?.sidebar.controller else { return }
+        if RoomCatalog.content(of: manager.room) != .frames { controller.setChoice(manager.framesRoom) }
+        controller.open(place, interactive: false)
+    }
+
+    /// A room whose dials follow what it shows changed it: the gauges take its titles again, and its dials ask now and
+    /// draw both together when the answer comes.
+    func dialsChanged(in room: Room) {
+        if room == manager.room, let spec = RoomCatalog.spec(room) { canvas?.sidebar.gauges.titles = spec.dials.titles }
+        usage[room]?.refresh()
     }
 
     /// The controller for these command line arguments: the app, or with `--smoke <folder>` one smoke run.
@@ -187,9 +263,11 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         if capturePath != nil { driver?.onPresent = { [weak self] id in self?.captureOnce(id) } }
         commandsObservation = commands.observe { [weak self] _ in self?.scheduleMenuRebuild() }
         canvas.sidebar.connect(host: manager, lifts: canvas, commands: commands)
+        canvas.sidebar.usageButton.isEnabled = RoomCatalog.content(of: manager.room) == .frames
+        presentRoomContent()
         if smoke == nil, capturePath == nil {
             startUsage()
-            openRequests = OpenRequests { [weak canvas] place in canvas?.sidebar.controller?.open(place, interactive: false) }
+            openRequests = OpenRequests { [weak self] place in self?.openRequested(place) }
         }
         if let settings = splashSettings, let image = settings.image() {
             showSplash(image: image, settings: settings)
@@ -203,7 +281,8 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         let home = manager.environment.home
         for spec in RoomCatalog.rooms {
             let room = spec.room
-            let monitor = UsageMonitor(fetch: spec.dials.fetch(home), period: spec.dials.period)
+            let monitor = UsageMonitor(
+                fetch: spec.dials.fetch(home), spacing: spec.dials.spacing, period: spec.dials.period, whileShown: spec.dials.whileShown)
             monitor.start()
             usage[room] = monitor
         }
@@ -232,6 +311,7 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
         smoke?.launchRun?.event(.handoff)
+        presentRoomContent()
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
@@ -314,10 +394,11 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         }
     }
 
-    private func endLaunchHold() {
+    func endLaunchHold() {
         guard holdingForLaunch else { return }
         holdingForLaunch = false
         canvas?.endTransition()
+        presentRoomContent()
     }
 
     public func windowWillEnterFullScreen(_ notification: Notification) { beginFullScreenMove() }
@@ -353,6 +434,7 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
             canvas?.endTransition()
         }
         canvas?.relayout()
+        presentRoomContent()
     }
 
     public func windowDidResignKey(_ notification: Notification) {
@@ -367,9 +449,11 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
     }
 
     /// SPEC 14's commands come from ``CommandCatalog``. The ones this controller owns get their actions here, and
-    /// the rest are listed disabled until their owner registers one under the same ID.
+    /// the rest are listed disabled until their owner registers one under the same ID. In a room that holds no frames,
+    /// the commands that act on frames read disabled.
     private func registerCommands() {
         let manager = self.manager
+        let onFrames = Self.holdsFrames(manager)
         let actions: [CommandID: @MainActor () -> Void] = [
             .quit: { [weak self] in
                 guard let self, !commands.keyIsRepeat else { return }
@@ -397,9 +481,14 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         let enabled: [CommandID: @MainActor () -> Bool] = [
             .commandPalette: { [weak self] in self?.palette != nil },
             .settings: { [weak self] in self?.settings != nil },
-            .usage: { [weak self] in self?.usageCard != nil && self?.usage.isEmpty == false },
+            .usage: { [weak self] in self?.usageCard != nil && self?.usage.isEmpty == false && onFrames() },
+            .newFrame: onFrames,
+            .newClaudeFrame: onFrames,
+            .biggerFont: onFrames,
+            .smallerFont: onFrames,
+            .actualFontSize: onFrames,
             .remoteControl: { [weak self] in
-                guard let self, let id = manager.canvas.active else { return false }
+                guard let self, onFrames(), let id = manager.canvas.active else { return false }
                 return remoteControl?.canConnect(id) ?? false
             },
             .copy: { NSApp.target(forAction: #selector(NSText.copy(_:)), to: nil, from: nil) != nil },
@@ -412,7 +501,7 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
             } else if id == .toggleSidebar {
                 registerSidebarToggle(hidden: manager.sidebarHidden)
             } else if Self.isFrameCommand(id) {
-                registerFrameCommand(id)
+                registerFrameCommand(id, onFrames: onFrames)
             } else if id == .copy || id == .paste {
                 // Copy and Paste go to whatever holds focus, as they do in every Mac app.
                 let selector = id == .copy ? #selector(NSText.copy(_:)) : #selector(NSText.paste(_:))
@@ -432,6 +521,46 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         commands.register(Command(spec) { manager.setSidebarHidden(!manager.sidebarHidden) })
     }
 
+    private static func holdsFrames(_ manager: SessionManager) -> @MainActor () -> Bool {
+        { RoomCatalog.content(of: manager.room) == .frames }
+    }
+
+    /// Installs the commands a kind of room content brings. Each runs, holds its keys and shows in the menus only while
+    /// a room holding `content` shows, and elsewhere leaves the menus and the palette with no keys. A frame number on
+    /// one of those keys gives it up meanwhile, since the menu bar stops at the first item with a matching key even
+    /// when that item is off.
+    func setCommands(_ commands: [Command], for content: RoomContent) {
+        contentCommands.removeAll { $0.content == content }
+        contentCommands.append((content, commands))
+        registerContentCommands()
+    }
+
+    private func registerContentCommands() {
+        guard !contentCommands.isEmpty else { return }
+        let manager = self.manager
+        let shown = RoomCatalog.content(of: manager.room)
+        var taken: Set<KeyEquivalent> = []
+        for (content, list) in contentCommands {
+            for var command in list {
+                let enabled = command.isEnabled
+                command.isEnabled = { RoomCatalog.content(of: manager.room) == content && enabled() }
+                command.isShown = { RoomCatalog.content(of: manager.room) == content }
+                if content == shown {
+                    taken.formUnion([command.shortcut].compactMap(\.self) + command.aliases)
+                } else {
+                    command.shortcut = nil
+                    command.aliases = []
+                }
+                commands.register(command)
+            }
+        }
+        for number in 1...9 {
+            let id = CommandID.selectFrame(number)
+            let key = CommandCatalog.spec(id)?.shortcut
+            registerFrameCommand(id, onFrames: Self.holdsFrames(manager), keyed: key.map { !taken.contains($0) } ?? true)
+        }
+    }
+
     private static func frameNumber(_ id: CommandID) -> Int? {
         (1...9).first { CommandID.selectFrame($0) == id }
     }
@@ -441,15 +570,17 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         id == .closeFrame || frameNumber(id) != nil
     }
 
-    private func registerFrameCommand(_ id: CommandID) {
+    private func registerFrameCommand(_ id: CommandID, onFrames: @escaping @MainActor () -> Bool, keyed: Bool = true) {
         guard let base = CommandCatalog.spec(id) else { return }
         let manager = self.manager
         if let number = Self.frameNumber(id) {
-            commands.register(Command(base, isEnabled: { manager.canvas.session(number: number) != nil }) {
+            var command = Command(base, isEnabled: { manager.canvas.session(number: number) != nil }) {
                 if !manager.activate(number: number) { NSSound.beep() }
-            })
+            }
+            if !keyed { command.shortcut = nil }
+            commands.register(command)
         } else {
-            commands.register(Command(base, isEnabled: { manager.canvas.active != nil }) { [weak self] in self?.closeActiveFrame() })
+            commands.register(Command(base, isEnabled: { onFrames() && manager.canvas.active != nil }) { [weak self] in self?.closeActiveFrame() })
         }
     }
 

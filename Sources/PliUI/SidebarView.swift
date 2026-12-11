@@ -3,8 +3,8 @@ import PliDesign
 import PliState
 
 /// The sidebar's place in the window (SPEC 11): a card in the layout's sidebar rect holding the room switch and the
-/// shown room's frames, with the owner's wordmark on a plate at its foot where SPEC 11.4 sets it. The
-/// plate is the card's own foot, in the opposite palette, and the wordmark sits at its optical center at a fixed size.
+/// shown room's frames, with the owner's logo on a plate at its foot where SPEC 11.4 sets it. The
+/// plate is the card's own foot, in the opposite palette, and the logo sits at its optical center at a fixed size.
 /// The list scrolls above the plate and stops short of it. The whole plate is a button that opens settings (SPEC 11.5).
 ///
 /// Everything it shows is layers in the card, so a capture draws it with the card. A view over the list takes the
@@ -61,7 +61,11 @@ public final class SidebarView: NSView {
         usageButton.onHighlight = { [weak self] _ in self?.renderGauges() }
         wordmarkButton.onHighlight = { [weak self] on in self?.plate.isHighlighted = on }
         wordmarkButton.returnFocus = { [weak self] in self?.returnFocusToFrame() }
-        wordmarkButton.onActivate = { [weak self] in self?.navigator.plateActivated() }
+        wordmarkButton.onActivate = { [weak self] in
+            self?.wordmark.stopRun()
+            self?.navigator.plateActivated()
+        }
+        wordmark.reducesMotion = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         list.onTab = { [weak self] in self?.focusWordmark() }
         cardView.card.content.addSublayer(listLayer)
         cardView.card.content.addSublayer(gauges)
@@ -106,6 +110,12 @@ public final class SidebarView: NSView {
         usage = state
         if gaugesRect != before { needsLayout = true }
         renderGauges()
+    }
+
+    /// The dials' needles swing up from the scale's start on `spring`, as a room arrives. It only arms the sweep: the
+    /// gauges still hold the room just left, so the arriving room's own reading, drawn next, plays it.
+    func sweepGauges(on spring: Spring) {
+        gauges.sweep(on: spring)
     }
 
     private func renderGauges() {

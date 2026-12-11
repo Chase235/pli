@@ -53,7 +53,10 @@ final class SessionManager {
     var favorites: [Favorite] = []
     /// The room on screen, whose canvas is `canvas`. The other room's canvas waits in `hidden` with its order and its
     /// parked frames, and its sessions run on with no mirrors (SPEC 11.13).
-    private(set) var room: Room = .personal
+    private(set) var room: Room = .personal {
+        didSet { if RoomCatalog.content(of: room) == .frames { lastFramesRoom = room } }
+    }
+    private var lastFramesRoom: Room?
     private var hidden: [Room: CanvasModel] = [:]
     private var hiddenLeaves: [SessionID] { hidden.values.flatMap(\.leaves) }
     private var hiddenWanted: [SessionID] { hidden.values.flatMap(\.wanted) }
@@ -70,6 +73,19 @@ final class SessionManager {
         var parked: [SessionID] = []
     }
     private var outside = Outside()
+
+    /// Where a frame asked for from a room that holds none goes: the room of frames last on screen, or with none yet the
+    /// first the build offers.
+    var framesRoom: Room {
+        lastFramesRoom ?? RoomCatalog.rooms.first { $0.content == .frames }?.room ?? RoomCatalog.first
+    }
+
+    /// The room of frames an earlier launch left last, for a launch that opens in a room without frames. A room of
+    /// frames this launch has already shown keeps its place.
+    func remember(framesRoom room: Room) {
+        guard lastFramesRoom == nil, RoomCatalog.content(of: room) == .frames else { return }
+        lastFramesRoom = room
+    }
 
     func setRoomName(_ name: String?, for room: Room) {
         guard roomNames[room] != name else { return }
@@ -245,9 +261,11 @@ final class SessionManager {
 
     /// Cmd-T and Cmd-Shift-T: a new leaf in the active leaf's worktree, or the home folder with none open. A favorite
     /// with no live session names the worktree it starts in.
-    /// Every way the owner opens a frame: through the room's own step first, when it has one.
+    /// Every way the owner opens a frame: through the room's own step first, when it has one. A room that holds no
+    /// frames opens none.
     func requestLeaf(_ kind: NewLeaf, in place: SessionPlace? = nil, interactive: Bool = true) {
         let room = self.room
+        guard RoomCatalog.content(of: room) == .frames else { return }
         guard let gate = RoomCatalog.spec(room)?.gate else {
             openLeaf(kind, in: place)
             return

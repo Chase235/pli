@@ -56,8 +56,8 @@ public enum Metrics {
 
     /// The owner's wordmark at the foot of the sidebar card (SPEC 11). It keeps its drawn size at every sidebar width.
     public enum Wordmark {
-        /// The drawing's bounds, from its source paths.
-        public static let size = CGSize(width: 47.05, height: 35.36)
+        /// Logo A's box, the letters and the frame, to the hundredth. A test holds it to `Logo.size`.
+        public static let size = CGSize(width: 84.62, height: 35.36)
         /// The rows above stop this far over the plate's top edge.
         public static let clearance: CGFloat = 24
     }

@@ -16,9 +16,14 @@ public enum MainMenu {
             }
             guard !sections.isEmpty else { continue }
             let submenu = NSMenu(title: menu.title)
-            for (index, section) in sections.keys.sorted().enumerated() {
-                if index > 0 { submenu.addItem(.separator()) }
-                for item in sections[section] ?? [] { submenu.addItem(item) }
+            var shownBefore = false
+            for section in sections.keys.sorted() {
+                let items = sections[section] ?? []
+                // A section whose items all hide takes no separator, so no two rules meet.
+                let shows = items.contains { !$0.isHidden }
+                if shows, shownBefore { submenu.addItem(.separator()) }
+                shownBefore = shownBefore || shows
+                for item in items { submenu.addItem(item) }
             }
             let holder = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
             holder.submenu = submenu
@@ -32,6 +37,7 @@ public enum MainMenu {
         let shown = item(command.title, #selector(CommandRegistry.performMenuCommand(_:)), command.shortcut)
         shown.target = target
         shown.representedObject = command.id.rawValue
+        shown.isHidden = command.isShown.map { !$0() } ?? false
         // Cmd-+ needs Shift on most layouts, so a hidden item lets the unshifted key answer too.
         let aliases = command.aliases.map { key in
             let alias = item(command.title, #selector(CommandRegistry.performMenuCommand(_:)), key)

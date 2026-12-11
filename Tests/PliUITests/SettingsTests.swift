@@ -832,11 +832,11 @@ private final class Stage {
             with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: stage.window.windowNumber, context: nil,
             eventNumber: 0, trackingNumber: 0, userData: nil)!
         let tokens = Appearance.day.tokens
-        #expect(stage.view.wordmark.fillColor == tokens[.text], "Graphite's plate is Day's")
+        #expect(stage.view.wordmark.color == tokens[.text], "Graphite's plate is Day's")
         button.mouseEntered(with: enter)
-        #expect(stage.view.wordmark.fillColor == tokens[.accentText])
+        #expect(stage.view.wordmark.color == tokens[.accentText])
         button.mouseExited(with: exit)
-        #expect(stage.view.wordmark.fillColor == tokens[.text])
+        #expect(stage.view.wordmark.color == tokens[.text])
         stage.close()
     }
 
@@ -848,7 +848,7 @@ private final class Stage {
         #expect(button.ring.borderWidth == Metrics.Sidebar.focusRing)
         #expect(button.ring.borderColor == Appearance.day.tokens[.text])
         #expect(button.focusRingType == .none)
-        #expect(stage.view.wordmark.fillColor == Appearance.day.tokens[.accentText])
+        #expect(stage.view.wordmark.color == Appearance.day.tokens[.accentText])
         _ = button.resignFirstResponder()
         #expect(button.ring.borderWidth == 0)
         stage.close()

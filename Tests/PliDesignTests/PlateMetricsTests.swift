@@ -34,7 +34,8 @@ import Testing
         let offset = Metrics.Plate.opticalOffset
         #expect(abs(offset.width - (center.x - size.width / 2)) < 1e-9)
         #expect(abs(offset.height - (center.y - size.height / 2)) < 1e-9)
-        #expect(abs(offset.width) < 2 && abs(offset.height) < 2, "the glyphs pull the box less than two points from the eye's center")
+        #expect(offset.width > 0 && offset.width < 6, "the frame's mass pulls the eye's center right of the box's")
+        #expect(abs(offset.height) < 4)
     }
 
     @Test func thePlateTakesTheOppositePalette() {

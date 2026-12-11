@@ -4,13 +4,21 @@ import PliState
 import PliUI
 
 let arguments = CommandLine.arguments
-guard arguments.count == 2 || arguments.count == 3 && ["palette", "settings", "splash", "ten-frames", "canvas-refill", "sidebar-states", "shell-frames", "wordmark-plate", "quit-confirm", "frame-rename", "spiral-cascade", "usage-gauges", "usage-card"].contains(arguments[2]),
+guard arguments.count == 2 || arguments.count == 3 && ["palette", "settings", "splash", "ten-frames", "canvas-refill", "sidebar-states", "shell-frames", "wordmark-plate", "quit-confirm", "frame-rename", "spiral-cascade", "usage-gauges", "usage-card", "logo"].contains(arguments[2]),
       arguments[1].hasPrefix("/")
 else {
-    FileHandle.standardError.write(Data("usage: pli-capture <absolute folder> [palette|settings|splash|ten-frames|canvas-refill|sidebar-states|shell-frames|wordmark-plate|quit-confirm|frame-rename|spiral-cascade|usage-gauges]\n".utf8))
+    FileHandle.standardError.write(Data("usage: pli-capture <absolute folder> [palette|settings|splash|ten-frames|canvas-refill|sidebar-states|shell-frames|wordmark-plate|quit-confirm|frame-rename|spiral-cascade|usage-gauges|usage-card|logo]\n".utf8))
     exit(2)
 }
 let folder = URL(fileURLWithPath: arguments[1], isDirectory: true)
+if arguments.count == 3 && arguments[2] == "logo" {
+    for file in LogoSVG.files {
+        let url = folder.appending(path: file.path)
+        try LogoSVG.document(fill: file.fill).write(to: url, atomically: true, encoding: .utf8)
+        print(url.path)
+    }
+    exit(0)
+}
 let paletteOnly = arguments.count == 3 && arguments[2] == "palette"
 let settingsOnly = arguments.count == 3 && arguments[2] == "settings"
 let tenFramesOnly = arguments.count == 3 && arguments[2] == "ten-frames"
@@ -450,8 +458,10 @@ func runShellFrames() throws {
     }
 }
 
-/// The splash at five moments of its timeline at 2x, and once under Reduce Motion at the glow.
-let splashMoments: [(name: String, time: Double)] = [("1.0s", 1.0), ("2.2s", 2.2), ("2.6s", 2.6), ("3.2s-glow", 3.2), ("3.4s", 3.4), ("3.6s", 3.6)]
+/// The splash at six moments of its timeline at 2x, and once under Reduce Motion as it starts.
+let splashMoments: [(name: String, time: Double)] = [
+    ("1.0s-typing", 1.0), ("2.2s-typed", 2.2), ("2.5s-printing", 2.5), ("2.8s-shapes", 2.8), ("3.2s-warm", 3.2), ("3.6s", 3.6),
+]
 
 @MainActor
 func runSplash() throws {
@@ -460,8 +470,8 @@ func runSplash() throws {
         try write(try SplashCapture.render(at: time, scale: 2), to: url)
         print(url.path)
     }
-    let reduced = folder.appending(path: "splash-reduced-3.2s-glow.png")
-    try write(try SplashCapture.render(at: 3.2, scale: 2, reducesMotion: true), to: reduced)
+    let reduced = folder.appending(path: "splash-reduced-1.0s.png")
+    try write(try SplashCapture.render(at: 1.0, scale: 2, reducesMotion: true), to: reduced)
     print(reduced.path)
 }
 

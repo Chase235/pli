@@ -53,6 +53,8 @@ final class GaugeDial: QuietLayer {
     let pin = QuietShapeLayer()
     var title = ""
     private var drawnDiameter: CGFloat = 0
+    /// The needle's sweep from the scale's start, under its own key.
+    static let sweepKey = "pli.sweep"
 
     init(title: String) {
         self.title = title
@@ -91,9 +93,11 @@ final class GaugeDial: QuietLayer {
     }
 
     /// `tokens` are the plate's, and `dark` says whether its face is dark. `hovered` steps the face to `rowHover` and
-    /// the faint text to `textDim`, which a hovered row's band takes (SPEC 15.1).
+    /// the faint text to `textDim`, which a hovered row's band takes (SPEC 15.1). A dial that never `warns` draws its
+    /// last fifth in the ticks' own ink, with no band, and its reading never takes the limit ink.
     func draw(
-        _ face: Face, diameter: CGFloat, tokens: AppearanceTokens, dark: Bool = false, hovered: Bool = false, type: GaugeType, scale: CGFloat
+        _ face: Face, diameter: CGFloat, tokens: AppearanceTokens, dark: Bool = false, hovered: Bool = false, warns: Bool = true,
+        type: GaugeType, scale: CGFloat
     ) {
         let gauge = Metrics.Gauge.self
         let faint = tokens[hovered ? .textDim : .textFaint]
@@ -124,6 +128,8 @@ final class GaugeDial: QuietLayer {
             band.path = Self.arc(from: gauge.limitFrom, to: 1, radius: gauge.bandRadius * size, center: center)
             hub.path = Self.disc(center, diameter: gauge.hub * grow)
             pin.path = Self.disc(center, diameter: gauge.pin * grow)
+            // The needle turns about the hub, so its layer spans the face.
+            needle.frame = disc
         }
         self.face.fillColor = tokens[hovered ? .rowHover : .surface]
         stroke(self.face, tokens[.hairlineActive], gauge.ringWeight * grow, scale)
@@ -135,9 +141,10 @@ final class GaugeDial: QuietLayer {
         limitMinor.isHidden = sheds
         stroke(minor, tokens[.textDim], gauge.minorWeight * grow, scale)
         stroke(major, tokens[.text], gauge.majorWeight * grow, scale)
-        stroke(limitMinor, tokens[.limit], gauge.minorWeight * grow, scale)
-        stroke(limitMajor, tokens[.limit], gauge.majorWeight * grow, scale)
+        stroke(limitMinor, tokens[warns ? .limit : .textDim], gauge.minorWeight * grow, scale)
+        stroke(limitMajor, tokens[warns ? .limit : .text], gauge.majorWeight * grow, scale)
         stroke(band, tokens[.limit], gauge.bandWeight * grow, scale)
+        band.isHidden = !warns
 
         label.set(title.uppercased(), font: type.label, color: faint, kern: type.kern, alignment: .center, scale: scale)
         label.place(x: 0, baseline: center.y + gauge.labelDrop * size + type.label.capHeight / 2, width: diameter, font: type.label)
@@ -151,7 +158,7 @@ final class GaugeDial: QuietLayer {
             numeral.place(x: 0, baseline: readingBaseline(type.label), width: diameter, font: type.label)
             return
         }
-        let warns = gauge.warns(used: value.used, elapsed: value.elapsed)
+        let ahead = warns && gauge.warns(used: value.used, elapsed: value.elapsed)
         pace.isHidden = !gauge.showsPace(elapsed: value.elapsed)
         pace.path = Self.pace(value.elapsed, center: center, size: size, grow: grow)
         pace.fillColor = tokens[.textDim]
@@ -164,11 +171,22 @@ final class GaugeDial: QuietLayer {
         numeral.isHidden = false
         let text = value.numeral ?? Self.percent(value.used)
         let font = Self.fitting(text, font: type.numeral, width: gauge.readingWidth * size)
-        numeral.set(text, font: font, color: warns ? tokens[.limit] : tokens[.text], alignment: .center, scale: scale)
+        numeral.set(text, font: font, color: ahead ? tokens[.limit] : tokens[.text], alignment: .center, scale: scale)
         numeral.place(x: 0, baseline: readingBaseline(font), width: diameter, font: font)
     }
 
     static func percent(_ used: Double) -> String { "\(Int((max(used, 0) * 100).rounded()))%" }
+
+    /// Swings the needle from the scale's start to `used` on `spring`. The scale runs clockwise on the face, so the
+    /// needle starts turned back by the arc between them.
+    func sweep(to used: Double, spring: Spring) {
+        let arc = (Metrics.Gauge.angle(used) - Metrics.Gauge.angle(0)) * .pi / 180
+        guard arc > 0 else { return }
+        let turn = spring.animation(keyPath: "transform.rotation.z")
+        turn.fromValue = NSNumber(value: Double(-arc))
+        turn.toValue = NSNumber(value: 0)
+        needle.add(turn, forKey: Self.sweepKey)
+    }
 
     /// The face-shaped hole lets only the shadow fall inside the face, which the mask keeps there. A `shadowPath` would
     /// fill the hole, since it ignores the even-odd rule, so the shadow follows what the layer draws.
@@ -248,6 +266,10 @@ final class GaugeDial: QuietLayer {
 final class UsageGauges: QuietLayer {
     let week = GaugeDial(title: "Week")
     let fable = GaugeDial(title: "Fable")
+    /// Whether the dials take the limit ink, which the room on screen sets.
+    var warns = true
+    /// A sweep asked for, which the next draw with a needle plays.
+    private var sweeping: Spring?
     /// The two dials' titles, which the room on screen sets (SPEC 11.12).
     var titles: (String, String) {
         get { (week.title, fable.title) }
@@ -289,9 +311,21 @@ final class UsageGauges: QuietLayer {
         week.frame = CGRect(x: left, y: 0, width: diameter, height: diameter)
         fable.frame = CGRect(x: width - left - diameter, y: 0, width: diameter, height: diameter)
         let faces = Self.faces(state, now: now)
-        week.draw(faces.week, diameter: diameter, tokens: tokens, dark: dark, hovered: hovered, type: type, scale: scale)
-        fable.draw(faces.fable, diameter: diameter, tokens: tokens, dark: dark, hovered: hovered, type: type, scale: scale)
+        week.draw(faces.week, diameter: diameter, tokens: tokens, dark: dark, hovered: hovered, warns: warns, type: type, scale: scale)
+        fable.draw(faces.fable, diameter: diameter, tokens: tokens, dark: dark, hovered: hovered, warns: warns, type: type, scale: scale)
         CATransaction.commit()
+        if let spring = sweeping, state != .waiting {
+            sweeping = nil
+            for (dial, face) in [(week, faces.week), (fable, faces.fable)] {
+                if case .value(let value) = face { dial.sweep(to: value.used, spring: spring) }
+            }
+        }
+    }
+
+    /// The needles swing up from the scale's start on `spring`, now if the dials read, or else when their first reading
+    /// lands.
+    func sweep(on spring: Spring) {
+        sweeping = spring
     }
 
     static func faces(_ state: UsageMonitor.State, now: Date) -> (week: GaugeDial.Face, fable: GaugeDial.Face) {

@@ -1,0 +1,6 @@
+Rooftop Skyline Sunrise View, Brooklyn, a photograph by Joshua Armstrong, in Contents/Resources/splash.png
+https://unsplash.com/photos/vTLlnCEr9DI
+Unsplash License, https://unsplash.com/license
+
+The launch splash is this photograph, cropped and scaled to 1440 x 816 px. It is used under the Unsplash
+License, not under pli's MIT license, and the MIT grant in this repository does not extend to it.

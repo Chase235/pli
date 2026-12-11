@@ -37,6 +37,12 @@ final class CanvasView: NSView, SessionObserver, LeafViewDelegate, LiftCoordinat
     private(set) var geometry: CanvasGeometry?
     let dotGrid = DotGridView(frame: .zero)
     let sidebar = SidebarView(frame: .zero)
+    /// What shows in place of frames while a room that holds none is on screen: a view over the dot grid in the canvas's
+    /// rect, under the sidebar, the leaves and every overlay. While it shows, every leaf is hidden.
+    private(set) var roomContent: NSView?
+    /// Where the leaves would lay out, which the room content takes.
+    private var contentRect: CGRect?
+    private var cancelContentFade: (@MainActor () -> Void)?
     private var metrics: CellMetrics?
     /// The grid each leaf's helper, mirror and renderer last took.
     private var applied: [SessionID: TerminalSize] = [:]
@@ -233,6 +239,9 @@ final class CanvasView: NSView, SessionObserver, LeafViewDelegate, LiftCoordinat
         placeSidebar(next.sidebar.offsetBy(dx: origin.x, dy: origin.y), shows: next.showsSidebar, onSpring: moves, leaving: leaving)
         laidOutArea = areaSize
         if moves { startMotion() }
+        // The content takes its rect at once and lays itself out again on its own; no spring here carries it as well.
+        contentRect = next.canvas.offsetBy(dx: origin.x, dy: origin.y)
+        roomContent?.frame = contentRect ?? .zero
         // A card that is leaving stays in the tree until its slide ends, and one that has left is hidden outright.
         sidebar.isHidden = !next.showsSidebar && !isMoving
         let placed = Set(next.placements.map(\.session))
@@ -250,6 +259,7 @@ final class CanvasView: NSView, SessionObserver, LeafViewDelegate, LiftCoordinat
             // Every layer of a leaf that was already here carries from where it was to where it now is.
             let snapshot = moves && existing != nil ? view.beginMove() : nil
             defer { if let snapshot { view.endMove(snapshot, spring: Motion.relayout) } }
+            view.isHidden = roomContent != nil
             var leaf = placement.layout
             leaf.frame = leaf.frame.offsetBy(dx: origin.x, dy: origin.y)
             leaf.labelStrip = leaf.labelStrip.offsetBy(dx: origin.x, dy: origin.y)
@@ -320,6 +330,54 @@ final class CanvasView: NSView, SessionObserver, LeafViewDelegate, LiftCoordinat
         driver?.miniature(id, slot: slot, in: view.surface, scale: scale)
     }
 
+    /// Hosts `content` in the canvas's rect at once, hiding every leaf, or with nil lets the content showing fade on the
+    /// exit spring and then hides it, and the leaves show again.
+    func showRoomContent(_ content: NSView?) {
+        guard content !== roomContent else { return }
+        if let old = roomContent { fadeAway(old) }
+        roomContent = content
+        if let content {
+            cancelContentFade?()
+            cancelContentFade = nil
+            if content.superview !== self { addSubview(content, positioned: .above, relativeTo: dotGrid) }
+            Self.setOpacity(of: content, to: 1, spring: nil)
+            content.isHidden = false
+            if let contentRect { content.frame = contentRect }
+        }
+        for view in leafViews.values { view.isHidden = content != nil }
+        focusActiveLeaf()
+    }
+
+    private func fadeAway(_ view: NSView) {
+        cancelContentFade?()
+        cancelContentFade = nil
+        guard window != nil, !reducesMotion() else {
+            view.isHidden = true
+            return
+        }
+        Self.setOpacity(of: view, to: 0, spring: Motion.exit)
+        cancelContentFade = timer(Motion.exit.settlingDuration) { [weak self, weak view] in
+            self?.cancelContentFade = nil
+            guard let view else { return }
+            view.isHidden = true
+            Self.setOpacity(of: view, to: 1, spring: nil)
+        }
+    }
+
+    /// The view's own alpha holds the model value, which AppKit keeps its layer at, and a spring on the layer carries it
+    /// there from what showed; with no spring the change cuts.
+    private static func setOpacity(of view: NSView, to value: CGFloat, spring: Spring?) {
+        let old = view.alphaValue
+        view.layer?.removeMoves("opacity")
+        view.alphaValue = value
+        guard let spring, old != value, let layer = view.layer else { return }
+        let fade = spring.animation(keyPath: "opacity")
+        fade.isAdditive = true
+        fade.fromValue = NSNumber(value: Double(old - value))
+        fade.toValue = NSNumber(value: 0)
+        layer.add(fade, forKey: "pli.opacity.\(UUID().uuidString)")
+    }
+
     /// Puts the sidebar's card where the layout rests it. A card that slides carries its own layer from where it was on
     /// the relayout spring with the frames, and one that is coming back is on screen from the first moment of its return.
     private func placeSidebar(_ frame: CGRect, shows: Bool, onSpring: Bool, leaving: Bool) {
@@ -379,6 +437,9 @@ final class CanvasView: NSView, SessionObserver, LeafViewDelegate, LiftCoordinat
         guard !sidebar.list.isEditing else { return updateFocus() }
         if let active = manager.canvas.active, let view = leafViews[active] {
             if window.firstResponder !== view { window.makeFirstResponder(view) }
+        } else if let content = roomContent, content.acceptsFirstResponder {
+            // A room that holds no frames hands its keys to what it shows in their place.
+            if window.firstResponder !== content { window.makeFirstResponder(content) }
         } else if window.firstResponder !== self {
             window.makeFirstResponder(self)
         }
