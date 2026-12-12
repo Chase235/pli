@@ -70,7 +70,7 @@ import Testing
         }
     }
 
-    @Test func theLogoIsEightyFiveByThirtyFivePoints() throws {
+    @Test func theLogoIsEightySevenByThirtyFivePoints() throws {
         let layer = WordmarkLayer()
         let size = Metrics.Wordmark.size
         #expect(abs(layer.bounds.width - size.width) < 0.005 && abs(layer.bounds.height - size.height) < 0.005)

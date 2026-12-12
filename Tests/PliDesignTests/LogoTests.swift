@@ -14,13 +14,15 @@ import Testing
         #expect(abs(degrees(l) - degrees(i)) < 0.05, "the l and the i agree, so one slant serves both")
     }
 
-    @Test func theFrameStandsAfterTheIByTheLToIGap() {
+    @Test func theFrameStandsAfterTheIByTheGoldenRatioTimesTheLToIGap() {
         #expect(abs(Logo.gap - 3.069) < 0.001)
+        #expect(abs(Logo.frameGap / Logo.gap - 1.618) < 0.001)
+        #expect(abs(Logo.frameGap - 4.965) < 0.001)
         let atBaseline = Logo.shear(CGPoint(x: Logo.Frame.x, y: Logo.baseline)).x
-        #expect(abs(atBaseline - (41.809 + Logo.gap)) < 1e-9)
+        #expect(abs(atBaseline - (41.809 + Logo.frameGap)) < 1e-9)
         let iAtXHeight = 41.809 + Logo.slant * (Logo.baseline - Logo.xHeight)
         let frameAtXHeight = Logo.shear(CGPoint(x: Logo.Frame.x, y: Logo.xHeight)).x
-        #expect(abs(frameAtXHeight - iAtXHeight - Logo.gap) < 1e-9, "parallel to the i")
+        #expect(abs(frameAtXHeight - iAtXHeight - Logo.frameGap) < 1e-9, "parallel to the i")
     }
 
     @Test func theFrameIsTheLsHeightAtFiveToFour() {
@@ -156,7 +158,7 @@ import Testing
         let logo = try spec.section("### 11.4 Wordmark")
         for phrase in [
             "leans at the letters' 10.50 degrees",
-            "\(String(format: "%.3f", Double(Logo.gap))) pt after the i",
+            "\(String(format: "%.3f", Double(Logo.frameGap))) pt after the i",
             "continuous corners of \(written(Logo.Frame.radius)) pt",
         ] {
             #expect(logo.contains(phrase), "11.4 should read: \(phrase)")

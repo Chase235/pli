@@ -12,7 +12,7 @@ extension Metrics {
         public static let height: CGFloat = Wordmark.size.height + 2 * padding
         /// Where the eye reads the wordmark's center, in the drawing's own points from its top left: the centroid of the
         /// filled area of the three paths, holes taken out. A test measures it again from the path data.
-        public static let opticalCenter = CGPoint(x: 46.883, y: 15.514)
+        public static let opticalCenter = CGPoint(x: 47.941, y: 15.514)
         /// How far that is from the center of the drawing's box.
         public static var opticalOffset: CGSize {
             CGSize(width: opticalCenter.x - Wordmark.size.width / 2, height: opticalCenter.y - Wordmark.size.height / 2)

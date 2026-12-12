@@ -15,13 +15,16 @@ public enum Logo {
         return (l + i) / 2
     }()
 
-    /// The l to i gap, the mean of its width at the baseline and at the x-height. The frame stands this far after the i.
+    /// The l to i gap, the mean of its width at the baseline and at the x-height.
     public static let gap: CGFloat = {
         let l = (37.6365 - 32.3991) / baseline
         let atBaseline = 35.4629 - 32.3991
         let atXHeight = 39.4005 - (32.3991 + l * (baseline - xHeight))
         return (atBaseline + atXHeight) / 2
     }()
+
+    /// The frame stands this far after the i: the l to i gap times the golden ratio, so the mark reads apart from the word.
+    public static var frameGap: CGFloat { gap * Metrics.Plate.ratio }
 
     static let iRight: CGFloat = 41.809
 
@@ -34,7 +37,7 @@ public enum Logo {
     }
 
     public enum Frame {
-        public static var x: CGFloat { iRight + gap }
+        public static var x: CGFloat { iRight + frameGap }
         public static let height: CGFloat = baseline
         public static var width: CGFloat { 1.25 * height }
         public static let radius: CGFloat = 4.6
