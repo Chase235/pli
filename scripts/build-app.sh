@@ -79,6 +79,7 @@ if [ "${PLI_RELEASE:-}" = "1" ]; then
 fi
 # The launch splash's image (SPEC 12.5). A larger file of the same aspect replaces it with no code change.
 cp -f Resources/splash.png "$app/Resources/splash.png"
+cp -f Resources/setup.md "$app/Resources/setup.md"
 # The three choices of the settings window, which the running app puts in the Dock.
 mkdir -p "$app/Resources/AppIcons"
 cp -f Resources/AppIcons/*.png "$app/Resources/AppIcons/"

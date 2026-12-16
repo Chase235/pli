@@ -34,4 +34,10 @@ import Testing
         let admitted7 = gate.admits(folder.path, at: start.addingTimeInterval(1.0))
         #expect(admitted7)
     }
+
+    @Test func aBurstOfRequestsTakesFourASecond() {
+        var gate = RequestGate()
+        let admitted = (0 ..< 8).map { gate.admits(at: start.addingTimeInterval(Double($0) * 0.125)) }
+        #expect(admitted == [true, false, true, false, true, false, true, false])
+    }
 }

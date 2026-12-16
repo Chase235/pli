@@ -24,12 +24,15 @@ public struct CaptureLeaf: Sendable {
     /// Whether the leaf shows lifted by a hovered folder, settled: its tone, edge, scrim and shadow at the lifted depth
     /// and its 2 pt rise.
     public var isLifted: Bool
+    /// Whether the install panel covers the frame in place of its terminal, as on a Setup frame with no `claude`.
+    public var setupPanel: Bool
 
-    public init(name: String, mark: Mark, content: String, isLifted: Bool = false) {
+    public init(name: String, mark: Mark, content: String, isLifted: Bool = false, setupPanel: Bool = false) {
         self.name = name
         self.mark = mark
         self.content = content
         self.isLifted = isLifted
+        self.setupPanel = setupPanel
     }
 
     /// A frame as the app labels it (SPEC 8.5): "repository / worktree" while it has its worktree's name, and a name it
@@ -182,6 +185,14 @@ public final class CanvasCapture {
             frame.finishMotion()
         }
         card.layoutIfNeeded()
+        if leaf.setupPanel, !layout.isMiniature {
+            let panel = SetupPanelLayer()
+            let grid = layout.grid.offsetBy(dx: -origin.x, dy: -origin.y)
+            panel.frame = grid
+            panel.update(size: grid.size, lift: (grid.minY - (layout.frame.height - grid.maxY)) / 2, palette: appearance, scale: scale)
+            card.content.addSublayer(panel)
+            return nil
+        }
         let drawn: (columns: Int, rows: Int, pixels: (width: Int, height: Int))? = if let picture {
             (picture.columns, picture.rows, (picture.columns * metrics.width, picture.rows * metrics.height))
         } else {

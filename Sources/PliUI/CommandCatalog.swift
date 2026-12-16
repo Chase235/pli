@@ -35,6 +35,7 @@ public enum CommandCatalog {
     private static let shared: [CommandSpec] = [
         CommandSpec(.settings, "Settings…", KeyEquivalent(","), .settings),
         CommandSpec(.usage, "Show Usage", nil, .paletteOnly),
+        CommandSpec(.setUp, "Set Up pli", nil, .paletteOnly),
         CommandSpec(.quit, "Quit pli", KeyEquivalent("q"), .quit),
         CommandSpec(.quitAndEndSessions, "Quit and End Every Session", nil, .paletteOnly),
         CommandSpec(.newFrame, "New Frame", KeyEquivalent("t"), .newFrames),

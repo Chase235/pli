@@ -4,10 +4,10 @@ import PliState
 import PliUI
 
 let arguments = CommandLine.arguments
-guard arguments.count == 2 || arguments.count == 3 && ["palette", "settings", "splash", "ten-frames", "canvas-refill", "sidebar-states", "shell-frames", "wordmark-plate", "quit-confirm", "frame-rename", "spiral-cascade", "usage-gauges", "usage-card", "logo"].contains(arguments[2]),
+guard arguments.count == 2 || arguments.count == 3 && ["palette", "settings", "splash", "ten-frames", "canvas-refill", "sidebar-states", "shell-frames", "wordmark-plate", "quit-confirm", "frame-rename", "spiral-cascade", "usage-gauges", "usage-card", "setup-panel", "logo"].contains(arguments[2]),
       arguments[1].hasPrefix("/")
 else {
-    FileHandle.standardError.write(Data("usage: pli-capture <absolute folder> [palette|settings|splash|ten-frames|canvas-refill|sidebar-states|shell-frames|wordmark-plate|quit-confirm|frame-rename|spiral-cascade|usage-gauges|usage-card|logo]\n".utf8))
+    FileHandle.standardError.write(Data("usage: pli-capture <absolute folder> [palette|settings|splash|ten-frames|canvas-refill|sidebar-states|shell-frames|wordmark-plate|quit-confirm|frame-rename|spiral-cascade|usage-gauges|usage-card|setup-panel|logo]\n".utf8))
     exit(2)
 }
 let folder = URL(fileURLWithPath: arguments[1], isDirectory: true)
@@ -32,6 +32,7 @@ let frameRenameOnly = arguments.count == 3 && arguments[2] == "frame-rename"
 let spiralCascadeOnly = arguments.count == 3 && arguments[2] == "spiral-cascade"
 let usageGaugesOnly = arguments.count == 3 && arguments[2] == "usage-gauges"
 let usageCardOnly = arguments.count == 3 && arguments[2] == "usage-card"
+let setupPanelOnly = arguments.count == 3 && arguments[2] == "setup-panel"
 
 let shell = "\u{1b}[32m~/src/harbor\u{1b}[0m \u{1b}[2mcache-eviction\u{1b}[0m\r\n$ swift test\r\n"
     + "Building for debugging...\r\n[42/42] Linking HarborPackageTests\r\n\u{1b}[1mTest Suite 'All tests' passed.\u{1b}[0m\r\n"
@@ -458,6 +459,21 @@ func runShellFrames() throws {
     }
 }
 
+/// A first launch with no `claude` (SPEC 11.15): Personal on screen and the one Setup frame covered by the install
+/// panel, at the shell-frames scene's size, in each palette, for a side-by-side read with Figma C (2098:425589).
+@MainActor
+func runSetupPanel() throws {
+    let geometry = geometries[0]
+    let leaves = [CaptureLeaf(name: "~ / Setup", mark: .filledDot, content: loginShellPrompt, setupPanel: true)]
+    for appearance in Appearance.allCases {
+        let capture = try CanvasCapture(pointSize: 13, scale: geometry.scale, appearance: appearance)
+        let scene = try capture.render(window: geometry.window, leaves: leaves, sidebar: .frames, sidebarFrames: 1)
+        let url = folder.appending(path: "setup-panel-\(geometry.name)-\(appearance).png")
+        try write(scene.image, to: url)
+        print(url.path)
+    }
+}
+
 /// The splash at six moments of its timeline at 2x, and once under Reduce Motion as it starts.
 let splashMoments: [(name: String, time: Double)] = [
     ("1.0s-typing", 1.0), ("2.2s-typed", 2.2), ("2.5s-printing", 2.5), ("2.8s-shapes", 2.8), ("3.2s-warm", 3.2), ("3.6s", 3.6),
@@ -505,6 +521,10 @@ func run() -> Int32 {
         }
         if shellFramesOnly {
             try runShellFrames()
+            return 0
+        }
+        if setupPanelOnly {
+            try runSetupPanel()
             return 0
         }
         if tenFramesOnly {

@@ -21,8 +21,30 @@ case .success(.list):
     exit(Listing.run(runtime))
 case .success(.attach(let id, let write)):
     exit(AttachSession.run(id: id, write: write, runtime: runtime))
-case .success(.open(let folder)):
-    exit(OpenRequest.send(folder, from: FileManager.default.currentDirectoryPath))
+case .success(.open(let folder, let claude, let room)):
+    guard let path = FolderPath.resolve(folder, from: FileManager.default.currentDirectoryPath) else {
+        printError("pli: \(folder) is not a folder")
+        exit(66)
+    }
+    exit(AppRequestSender.send(AppRequest(verb: .open(folder: path, claude: claude, room: room)), via: DistributedMailbox()))
+case .success(.favorite(let folders, let remove)):
+    let here = FileManager.default.currentDirectoryPath
+    var paths: [String] = []
+    for folder in folders {
+        // A favorite whose folder is gone still comes off.
+        guard let path = remove ? FolderPath.absolute(folder, from: here) : FolderPath.resolve(folder, from: here) else {
+            printError("pli: \(folder) is not a folder")
+            exit(66)
+        }
+        paths.append(path)
+    }
+    exit(AppRequestSender.send(AppRequest(verb: .favorite(folders: paths, remove: remove)), via: DistributedMailbox()))
+case .success(.room(let number, let name)):
+    exit(AppRequestSender.send(AppRequest(verb: .renameRoom(number: number, name: name)), via: DistributedMailbox()))
+case .success(.key(let room)):
+    exit(KeyCommand.run(
+        room: room, insideClaudeCode: ProcessInfo.processInfo.environment["CLAUDECODE"] != nil, read: KeyCommand.readHidden,
+        store: KeyCommand.storeWithSecurity, kept: KeyCommand.keptBySecurity))
 case .failure(let error):
     printError("pli: \(error.message)\n\n" + CLICommand.usage)
     exit(64)

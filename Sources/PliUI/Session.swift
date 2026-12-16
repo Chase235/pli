@@ -78,6 +78,8 @@ final class Session {
     var linkHasState = false
     var wantedSize: TerminalSize?
     var attachFailures = 0
+    /// Words Claude Code takes on this session's first start only, such as the Setup frame's.
+    var firstStart: [String] = []
 
     init(record: SessionRecord, status: SessionStatus) {
         self.record = record

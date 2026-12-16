@@ -139,8 +139,10 @@ private enum SpecKeyboardMap {
         let commands = try appCommands()
         #expect(commands.command(.commandPalette)?.shortcut == KeyEquivalent("P", [.command, .shift]))
         let withoutShortcut = commands.commands.filter { $0.shortcut == nil }.map(\.id)
-        let paletteOnly: [CommandID] = [.usage, .quitAndEndSessions, .remoteControl, .renameFrame, .moveToFolder, .renameFolder, .ungroupFolder]
-        #expect(withoutShortcut == paletteOnly, "only the seven the palette alone lists")
+        let paletteOnly: [CommandID] = [
+            .usage, .setUp, .quitAndEndSessions, .remoteControl, .renameFrame, .moveToFolder, .renameFolder, .ungroupFolder,
+        ]
+        #expect(withoutShortcut == paletteOnly, "only the eight the palette alone lists")
         for command in commands.commands where command.shortcut == nil {
             #expect(command.group == .paletteOnly || command.group.menu != nil, "\(command.id) has no key and no menu line either")
         }

@@ -48,6 +48,10 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
     private var enteredFullScreenOnce = false
     private var holdingForLaunch = false
     private var movingFullScreen = false
+    /// A first launch claimed setup, which starts once the window settles after the splash.
+    private var setupPending = false
+    /// What setup reads from the Mac. The app's launch sets it; without it a fresh state never starts setup by itself.
+    public var setup: SetupHost?
     private let splashSettings: SplashSettings?
     private(set) var splash: SplashController?
     /// Builds the main window, so a test can stand in a window that records what it is asked.
@@ -60,13 +64,13 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
     /// One monitor per room, each reading its own login (SPEC 11.12 and 11.13).
     private(set) var usage: [Room: UsageMonitor] = [:]
     /// The room the gauges last showed, whose monitor hears when it leaves.
-    private var shownRoom: Room?
+    private var gaugesRoom: Room?
     private var contentCommands: [(content: RoomContent, commands: [Command])] = []
     private var presenters: [RoomContent: any RoomContentPresenter] = [:]
     /// The content whose presenter holds the canvas now.
     private var presented: RoomContent?
     private var usageObservation: Observation?
-    private var openRequests: OpenRequests?
+    private var appRequests: AppRequests?
     private var newFramePicker: NewFramePicker?
     private let resolver = ToolResolver()
     /// Cmd-T and Cmd-Shift-T ask where first (SPEC 6.2).
@@ -132,8 +136,8 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         }
         canvas?.sidebar.usageButton.isEnabled = RoomCatalog.content(of: room) == .frames
         presentRoomContent()
-        if let left = shownRoom, left != room { usage[left]?.hidden() }
-        shownRoom = room
+        if let left = gaugesRoom, left != room { usage[left]?.hidden() }
+        gaugesRoom = room
         guard let monitor = usage[room] else { return }
         monitor.shown()
         canvas?.sidebar.showUsage(monitor.state)
@@ -155,6 +159,7 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
     /// only once the window is settled, so its arrival plays where the owner sees it rather than behind the splash or
     /// under the window's move into full screen; one leaving never waits.
     private func presentRoomContent() {
+        defer { startPendingSetup() }
         guard let canvas else { return }
         let content = RoomCatalog.content(of: manager.room)
         let next = presenters[content] == nil || !windowSettled ? nil : content
@@ -169,13 +174,6 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         if let monitor = usage[manager.room] { canvas.sidebar.showUsage(monitor.state) }
     }
 
-    /// `pli open` opens its frame in the room on screen, or from a room that holds no frames, in the room of frames the
-    /// owner was last in, which comes on screen.
-    func openRequested(_ place: SessionPlace) {
-        guard let controller = canvas?.sidebar.controller else { return }
-        if RoomCatalog.content(of: manager.room) != .frames { controller.setChoice(manager.framesRoom) }
-        controller.open(place, interactive: false)
-    }
 
     /// A room whose dials follow what it shows changed it: the gauges take its titles again, and its dials ask now and
     /// draw both together when the answer comes.
@@ -267,7 +265,8 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         presentRoomContent()
         if smoke == nil, capturePath == nil {
             startUsage()
-            openRequests = OpenRequests { [weak self] place in self?.openRequested(place) }
+            appRequests = AppRequests(handler: self)
+            setupPending = setup != nil && SetupTrigger.claim(fresh: manager.startedFresh, defaults: defaults)
         }
         if let settings = splashSettings, let image = settings.image() {
             showSplash(image: image, settings: settings)
@@ -467,6 +466,7 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
             .commandPalette: { [weak self] in self?.palette?.toggle() },
             .settings: { [weak self] in self?.settings?.toggle() },
             .usage: { [weak self] in self?.usageCard?.toggle() },
+            .setUp: { [weak self] in self?.startSetup() },
             .remoteControl: { [weak self] in self?.connectActiveFrameToRemoteControl() },
             .biggerFont: { [weak self] in
                 guard let self else { return }
@@ -760,5 +760,81 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
         } catch {
             log.error("a capture failed: \(String(describing: error), privacy: .public)")
         }
+    }
+}
+
+extension AppController {
+    private static let setupLog = Logger(subsystem: "com.chasegobble.pli", category: "setup")
+
+    private func startPendingSetup() {
+        guard setupPending, windowSettled else { return }
+        setupPending = false
+        startSetup()
+    }
+
+    /// Set Up pli, and a first launch's own run: Personal comes on screen and the Setup frame opens there, Claude Code
+    /// with the guide when a login shell finds `claude`, else the install panel. An earlier panel goes first.
+    func startSetup() {
+        manager.closeSetupPanels()
+        if manager.room != .personal { canvas?.sidebar.controller?.setChoice(.personal) }
+        let home = manager.environment.home
+        let host = setup ?? .live
+        Task { [weak self] in
+            let searchPath = await host.searchPath()
+            guard let self else { return }
+            guard let folder = SetupLaunch.claudeFolder(searchPath: searchPath, home: home, isExecutable: host.isExecutable) else {
+                manager.openSetup(arguments: nil)
+                return
+            }
+            guard let arguments = setupArguments(template: host.template()) else { return }
+            manager.openSetup(arguments: arguments, pathFolder: searchPath.contains(folder) ? nil : folder)
+        }
+    }
+
+    /// The guide is written out fresh each run with this build's path to `pli`. A build with no bundled CLI names it bare.
+    private func setupArguments(template: String?) -> [String]? {
+        guard let template else {
+            Self.setupLog.error("setup.md is not in this build")
+            return nil
+        }
+        let command = SetupGuide.command(cli: manager.environment.cli ?? "pli")
+        do {
+            let guide = try SetupGuide.write(
+                SetupGuide.compose(template, command: command, sections: SetupGuide.sections), to: manager.environment.stateDirectory)
+            return SetupLaunch.arguments(guide: guide.path, command: command)
+        } catch {
+            Self.setupLog.error("the setup guide could not be written: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+    }
+}
+
+/// The app lives as long as the process, so the requests it answers hold it strongly.
+extension AppController: AppRequestHandler {
+    var home: String { manager.environment.home }
+    var shownRoom: Room { manager.room }
+
+    func roomName(_ room: Room) -> String { manager.roomName(room) }
+
+    /// With no room named, from a room that holds no frames, the room of frames the owner was last in comes on screen.
+    func open(_ place: SessionPlace, kind: NewLeaf?, room: Room?) -> OpenOutcome {
+        var target = room ?? manager.room
+        if room == nil, RoomCatalog.content(of: manager.room) != .frames {
+            target = manager.framesRoom
+            canvas?.sidebar.controller?.setChoice(target)
+        }
+        return manager.openRequested(place, kind: kind, room: target)
+    }
+
+    func pin(_ places: [SessionPlace]) -> [SessionPlace] { manager.pin(places) }
+
+    func unpin(_ worktrees: [String]) -> [String] { manager.unpin(worktrees) }
+
+    /// Kept as the switch's own field keeps a typed name.
+    func rename(_ room: Room, to name: String) -> String {
+        let kept = String(name.prefix(SidebarController.roomNameLimit)).trimmingCharacters(in: .whitespaces)
+        manager.renameRoom(room, to: kept)
+        canvas?.sidebar.controller?.reload()
+        return manager.roomName(room)
     }
 }

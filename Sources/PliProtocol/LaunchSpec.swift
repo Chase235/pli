@@ -3,8 +3,9 @@ import Foundation
 /// What the app hands `pli-helper` to start one session, as JSON on the helper's standard input.
 ///
 /// Keys: `session`, `kind` (`claude` or `shell`), `worktree`, `columns`, `rows`, and optionally `cellWidth` and
-/// `cellHeight` in pixels, `scrollback` in bytes, `claudeSession`, `resume`, `name` and `environment`. A Claude
-/// session needs `claudeSession`, which goes to `--session-id`, or to `--resume` when `resume` is true.
+/// `cellHeight` in pixels, `scrollback` in bytes, `claudeSession`, `resume`, `name`, `environment`, `held` and
+/// `claudeArguments`. A Claude session needs `claudeSession`, which goes to `--session-id`, or to `--resume` when
+/// `resume` is true. `claudeArguments` follow on a new Claude session only, never on a resume.
 /// `environment` is the one the session starts from, which the helper adjusts for the child as SPEC 6.2 asks;
 /// without it the helper starts from its own.
 public struct LaunchSpec: Hashable, Sendable {
@@ -22,6 +23,7 @@ public struct LaunchSpec: Hashable, Sendable {
         case invalidScrollback(Int)
         case missingClaudeSession
         case invalidEnvironment(name: String)
+        case claudeArgumentsNotAllowed
     }
 
     public static let defaultScrollbackBytes = 10 << 20
@@ -41,13 +43,16 @@ public struct LaunchSpec: Hashable, Sendable {
     /// Variables whose launch values a Claude session's program keeps, whatever the login shell's startup files set:
     /// names alone, the values riding in the environment.
     public var held: [String]
+    /// Words Claude Code takes after its session and name, on the session's first start.
+    public var claudeArguments: [String]
 
     public init(
         session: SessionID, kind: Kind, worktree: String, size: TerminalSize,
         scrollbackBytes: Int = LaunchSpec.defaultScrollbackBytes, claudeSession: UUID? = nil, resume: Bool = false,
-        name: String = "", environment: [String: String]? = nil, held: [String] = []
+        name: String = "", environment: [String: String]? = nil, held: [String] = [], claudeArguments: [String] = []
     ) {
         self.held = held
+        self.claudeArguments = claudeArguments
         self.session = session
         self.kind = kind
         self.worktree = worktree
@@ -73,7 +78,8 @@ public struct LaunchSpec: Hashable, Sendable {
         self.init(
             session: fields.session, kind: fields.kind, worktree: fields.worktree, size: size,
             scrollbackBytes: fields.scrollback ?? Self.defaultScrollbackBytes, claudeSession: fields.claudeSession,
-            resume: fields.resume ?? false, name: fields.name ?? "", environment: fields.environment, held: fields.held ?? [])
+            resume: fields.resume ?? false, name: fields.name ?? "", environment: fields.environment, held: fields.held ?? [],
+            claudeArguments: fields.claudeArguments ?? [])
         try validate()
     }
 
@@ -82,7 +88,8 @@ public struct LaunchSpec: Hashable, Sendable {
         let fields = Fields(
             session: session, kind: kind, worktree: worktree, columns: size.columns, rows: size.rows,
             cellWidth: size.cellWidth, cellHeight: size.cellHeight, scrollback: scrollbackBytes,
-            claudeSession: claudeSession, resume: resume, name: name, environment: environment, held: held.isEmpty ? nil : held)
+            claudeSession: claudeSession, resume: resume, name: name, environment: environment, held: held.isEmpty ? nil : held,
+            claudeArguments: claudeArguments.isEmpty ? nil : claudeArguments)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         do {
@@ -107,6 +114,10 @@ public struct LaunchSpec: Hashable, Sendable {
         }
         // Held names go into the shell command, so each is a plain shell name.
         if let name = held.first(where: { !Self.isShellName($0) }) { throw .invalidEnvironment(name: name) }
+        if !claudeArguments.isEmpty, kind == .shell || resume { throw .claudeArgumentsNotAllowed }
+        guard !claudeArguments.contains(where: { $0.unicodeScalars.contains(where: isControl) }) else {
+            throw .invalidText(field: "claudeArguments")
+        }
     }
 
     static func isShellName(_ name: String) -> Bool {
@@ -137,6 +148,7 @@ public struct LaunchSpec: Hashable, Sendable {
         var name: String?
         var environment: [String: String]?
         var held: [String]?
+        var claudeArguments: [String]?
     }
 }
 
@@ -168,6 +180,7 @@ extension LaunchSpec.Problem: CustomStringConvertible {
         case .invalidScrollback(let bytes): "scrollback \(bytes) is out of range"
         case .missingClaudeSession: "a claude session needs claudeSession"
         case .invalidEnvironment(let name): "no process can take the environment entry \(name.debugDescription)"
+        case .claudeArgumentsNotAllowed: "only a new claude session takes claudeArguments"
         }
     }
 }

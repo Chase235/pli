@@ -14,6 +14,7 @@ do {
     exit(64)
 }
 Edition.install(into: controller)
+controller.setup = .live
 application.delegate = controller
 application.setActivationPolicy(controller.isSmokeRun ? .prohibited : .regular)
 let updates = Updates(quit: { controller.quitForUpdate() })

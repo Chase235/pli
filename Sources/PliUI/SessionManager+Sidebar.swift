@@ -30,4 +30,23 @@ extension SessionManager {
     func renameRoom(_ room: Room, to name: String) {
         setRoomName(name.isEmpty || name == RoomCatalog.name(of: room) ? nil : name, for: room)
     }
+
+    /// Adds each place not already a favorite, by worktree, after the others. Returns the ones added.
+    func pin(_ places: [SessionPlace]) -> [SessionPlace] {
+        var added: [SessionPlace] = []
+        var next = favorites
+        for place in places where !next.contains(where: { $0.worktree == place.worktree }) {
+            next.append(Favorite(worktree: place.worktree, repository: place.repository))
+            added.append(place)
+        }
+        setFavorites(next)
+        return added
+    }
+
+    /// Takes off each favorite in one of `worktrees`. Returns the ones taken off.
+    func unpin(_ worktrees: [String]) -> [String] {
+        let off = favorites.map(\.worktree).filter(worktrees.contains)
+        setFavorites(favorites.filter { !off.contains($0.worktree) })
+        return off
+    }
 }

@@ -47,6 +47,6 @@ import Testing
         let end = try #require(text.range(of: "## 12. Motion", range: start.upperBound..<text.endIndex))
         let section = String(text[start.lowerBound..<end.lowerBound])
         #expect(section.contains("`~/\(Room.workLoginFolder(UserDefaults(suiteName: "pli.spec.default")!))`"))
-        #expect(section.contains("`pli open <folder>`") && section.contains("`Cmd-Shift-L`"))
+        #expect(section.contains("`pli open [--claude] [--room <number>] <folder>`") && section.contains("`Cmd-Shift-L`"))
     }
 }

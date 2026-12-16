@@ -26,6 +26,17 @@ import Testing
         ])
     }
 
+    @Test func pliJoinsTheEndOfEveryFramesPath() {
+        let folder = "/Applications/pli.app/Contents/Resources/bin"
+        func path(_ base: [String: String], _ cli: String?) -> String? {
+            LaunchPlan.environment(base: base, runtime: runtime, locale: "en_US", cliFolder: cli)["PATH"]
+        }
+        #expect(path(["PATH": "/usr/bin:/bin"], folder) == "/usr/bin:/bin:" + folder)
+        #expect(path(["PATH": "/usr/bin:" + folder + ":/bin"], folder) == "/usr/bin:" + folder + ":/bin")
+        #expect(path([:], folder) == "/usr/bin:/bin:/usr/sbin:/sbin:" + folder)
+        #expect(path(["PATH": "/usr/bin:/bin"], nil) == "/usr/bin:/bin")
+    }
+
     @Test func theHelperListensWhereTheAppLooks() throws {
         for base in [["LANG": "C"], ["LANG": "C", "TMPDIR": "/tmp/elsewhere/"], ["LANG": "C", "TMPDIR": "relative"]] {
             let environment = LaunchPlan.environment(base: base, runtime: runtime, locale: "en_US")

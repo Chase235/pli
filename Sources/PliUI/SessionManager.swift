@@ -22,6 +22,10 @@ struct SessionEnvironment: Sendable {
     var loginShell: String?
     var scrollbackBytes = 10 << 20
     var saveDelay: Duration = .milliseconds(500)
+    /// The bundle's folder holding the `pli` command line tool, which every frame's PATH ends with. Nil in a build without it.
+    var cliFolder: String?
+
+    var cli: String? { cliFolder.map { $0 + "/pli" } }
 }
 
 enum NewLeaf: Sendable {
@@ -65,6 +69,8 @@ final class SessionManager {
     /// Whether Cmd-S hid the sidebar. The canvas lays out across its width, and the choice is kept across launches.
     private(set) var sidebarHidden = false
     private(set) var roomNames: [Room: String] = [:]
+    /// The launch found no saved state, as on a new install.
+    private(set) var startedFresh = false
 
     /// Frames of rooms this build does not offer, written back with every save.
     private struct Outside {
@@ -189,6 +195,7 @@ final class SessionManager {
     private func load() -> AppState {
         do {
             let result = try store.load()
+            startedFresh = result == .fresh
             if case .recovered(let movedTo, let problem) = result {
                 log.error("state.json was unreadable (\(String(describing: problem), privacy: .public)); moved to \(movedTo.path, privacy: .public)")
             }
@@ -276,21 +283,88 @@ final class SessionManager {
         }
     }
 
+    /// A frame in `target`, the room on screen when nil. In a hidden room it joins that room's canvas and the screen stays.
     @discardableResult
-    func openLeaf(_ kind: NewLeaf, in place: SessionPlace? = nil, extras: [String: JSONValue] = [:]) -> SessionID {
-        let base = canvas.active.flatMap { sessions[$0]?.record }
+    func openLeaf(
+        _ kind: NewLeaf, in place: SessionPlace? = nil, extras: [String: JSONValue] = [:], room target: Room? = nil,
+        name: String? = nil, firstStart: [String] = []
+    ) -> SessionID {
+        let target = target ?? room
+        let base = target == room ? canvas.active.flatMap { sessions[$0]?.record } : nil
         let worktree = place?.worktree ?? base?.worktree ?? environment.home
         let id = SessionID()
         var record = SessionRecord(
             id: id, kind: kind == .claude ? .claude(session: UUID()) : .shell, worktree: worktree,
-            repository: place?.repository ?? base?.repository ?? worktree, name: LaunchPlan.name(worktree: worktree, home: environment.home),
-            created: .now(), room: room)
+            repository: place?.repository ?? base?.repository ?? worktree,
+            name: name ?? LaunchPlan.name(worktree: worktree, home: environment.home), created: .now(), room: target)
         record.extras = extras
-        sessions[id] = Session(record: record, status: .starting)
-        let change = canvas.insert(id, cap: cap)
-        apply(CanvasChange(entered: [], left: change.left))
+        let session = Session(record: record, status: .starting)
+        session.firstStart = firstStart
+        sessions[id] = session
+        if target == room {
+            let change = canvas.insert(id, cap: cap)
+            apply(CanvasChange(entered: [], left: change.left))
+        } else {
+            var other = hidden[target] ?? CanvasModel()
+            _ = other.insert(id, cap: cap)
+            hidden[target] = other
+            canvasChanged()
+            scheduleSave()
+        }
         spawn(id, resume: false)
         return id
+    }
+
+    /// The Setup frame: in Personal's room id whatever room shows, at home. With `arguments` it runs Claude Code with
+    /// them on its first start; without, it is the frame the install panel covers, marked so Set Up pli can close it.
+    /// `pathFolder` is where `claude` was found when the login PATH lacks it, kept on the record for every start.
+    @discardableResult
+    func openSetup(arguments: [String]?, pathFolder: String? = nil) -> SessionID {
+        let home = SessionPlace(worktree: environment.home, repository: environment.home)
+        guard let arguments else {
+            return openLeaf(.shell, in: home, extras: [Self.setupMark: Self.panelMark], room: .personal, name: SetupLaunch.frameName)
+        }
+        let extras = pathFolder.map { [LaunchPlan.pathFolderKey: JSONValue.string($0)] } ?? [:]
+        return openLeaf(.claude, in: home, extras: extras, room: .personal, name: SetupLaunch.frameName, firstStart: arguments)
+    }
+
+    func closeSetupPanels() {
+        for (id, session) in sessions where session.record.extras[Self.setupMark] == Self.panelMark { close(id) }
+    }
+
+    static let setupMark = "setup"
+    static let panelMark = JSONValue.string("panel")
+
+    /// `pli open`'s frame in `target` (SPEC 11.13). A frame of that room already in the folder comes forward instead, the
+    /// lowest number first: any frame when `kind` is nil, only a Claude frame for `.claude`. On screen it opens through
+    /// the room's own step; a hidden room opens inside its own canvas and never comes on screen, and one with a step opens
+    /// nothing, since the step shows only on screen.
+    func openRequested(_ place: SessionPlace, kind: NewLeaf?, room target: Room) -> OpenOutcome {
+        let path = SidebarController.trimmed(place.worktree)
+        let counts = { [sessions] (id: SessionID) -> Bool in
+            guard let record = sessions[id]?.record, SidebarController.trimmed(record.worktree) == path else { return false }
+            guard kind == .claude else { return true }
+            if case .claude = record.kind { return true }
+            return false
+        }
+        if target == room {
+            if let held = canvas.leaves.first(where: counts) {
+                activate(held)
+                return .broughtForward
+            }
+            requestLeaf(kind ?? .shell, in: place, interactive: false)
+            return .opened
+        }
+        var other = hidden[target] ?? CanvasModel()
+        if let held = other.leaves.first(where: counts) {
+            _ = other.activate(held, cap: cap)
+            hidden[target] = other
+            scheduleSave()
+            return .broughtForward
+        }
+        guard RoomCatalog.spec(target)?.gate == nil else { return .offScreenStep }
+        openLeaf(kind ?? .shell, in: place, room: target)
+        return .opened
     }
 
     /// Cmd-Shift-L and the switch. Nothing about a session changes: the leaving room's frames give up their mirrors
@@ -678,7 +752,9 @@ final class SessionManager {
         session.restarting = false
         session.attempt += 1
         let attempt = session.attempt
-        let spec = Self.launchSpec(session.record, size: size, resume: resume, environment: environment, room: room)
+        let spec = Self.launchSpec(
+            session.record, size: size, resume: resume, environment: environment, room: room, claudeArguments: session.firstStart)
+        session.firstStart = []
         sessionChanged(id)
         let launcher = self.launcher
         io.async { [weak self] in
@@ -962,8 +1038,10 @@ final class SessionManager {
 
     /// What the helper starts a frame from: its kind, worktree and size, its room's environment, and the variables
     /// its room holds past the login shell.
+    /// `claudeArguments` go only to a new Claude session; a resume or a shell drops them.
     static func launchSpec(
-        _ record: SessionRecord, size: TerminalSize, resume: Bool, environment: SessionEnvironment, room: RoomSpec
+        _ record: SessionRecord, size: TerminalSize, resume: Bool, environment: SessionEnvironment, room: RoomSpec,
+        claudeArguments: [String] = []
     ) -> LaunchSpec {
         var kind = LaunchSpec.Kind.shell
         var claude: UUID?
@@ -976,8 +1054,9 @@ final class SessionManager {
             claudeSession: claude, resume: resume,
             environment: LaunchPlan.environment(
                 base: environment.processEnvironment, runtime: environment.runtime, locale: environment.locale,
-                loginShell: environment.loginShell, room: room.room, home: environment.home, record: record),
-            held: room.held)
+                loginShell: environment.loginShell, room: room.room, home: environment.home, record: record,
+                cliFolder: environment.cliFolder),
+            held: room.held, claudeArguments: kind == .claude && !resume ? claudeArguments : [])
     }
 
     /// The frame fails with `reason`, and its screen says it, since no program will.

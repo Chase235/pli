@@ -54,7 +54,37 @@ final class LeafView: NSView, @preconcurrency NSTextInputClient {
     /// The palette it draws in. NSView's own `appearance` is AppKit's.
     var palette: Appearance {
         get { card.appearance }
-        set { card.appearance = newValue }
+        set {
+            card.appearance = newValue
+            setupPanel?.palette = newValue
+        }
+    }
+
+    /// The install panel over a Setup frame whose `claude` is missing (SPEC 11.15), and nil for every other frame.
+    private(set) var setupPanel: SetupPanelView?
+
+    /// False while the panel covers the frame: its keys, text and pastes go nowhere but the panel.
+    var acceptsTyping: Bool { setupPanel == nil }
+
+    func showSetupPanel(open: @escaping (URL) -> Void) {
+        guard setupPanel == nil else { return }
+        let panel = SetupPanelView(appearance: palette, open: open)
+        addSubview(panel)
+        panel.host(in: card.card.content)
+        setupPanel = panel
+        placeSetupPanel()
+    }
+
+    func hideSetupPanel() {
+        setupPanel?.layers.removeFromSuperlayer()
+        setupPanel?.removeFromSuperview()
+        setupPanel = nil
+    }
+
+    /// The panel covers the grid, and its block centers on the whole card as Figma C draws it.
+    private func placeSetupPanel() {
+        guard let setupPanel else { return }
+        setupPanel.place(grid, lift: (grid.minY - (bounds.height - grid.maxY)) / 2, scale: card.scale)
     }
 
     var isLifted: Bool { card.isLifted }
@@ -94,6 +124,7 @@ final class LeafView: NSView, @preconcurrency NSTextInputClient {
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         if let scale = window?.backingScaleFactor { card.scale = scale }
+        placeSetupPanel()
     }
 
     override func viewDidMoveToWindow() {
@@ -120,6 +151,7 @@ final class LeafView: NSView, @preconcurrency NSTextInputClient {
         let strip = leaf.labelStrip.offsetBy(dx: -leaf.frame.minX, dy: -leaf.frame.minY)
         grid = leaf.grid.offsetBy(dx: -leaf.frame.minX, dy: -leaf.frame.minY)
         card.place(strip: strip, grid: grid)
+        placeSetupPanel()
     }
 
     /// A lift rises and settles with the card's springs, or all at once when motion is reduced. A lifted frame stacks
@@ -141,6 +173,7 @@ final class LeafView: NSView, @preconcurrency NSTextInputClient {
     }
 
     override func keyDown(with event: NSEvent) {
+        if let setupPanel { return setupPanel.keyDown(with: event) }
         guard let delegate else { return }
         if delegate.leafViewSendsAlt(self, modifiers: KeyTranslation.modifiers(event.modifierFlags)) {
             delegate.leafView(self, didPress: KeyTranslation.keyEvent(event, text: KeyTranslation.altText(event)))
@@ -166,10 +199,12 @@ final class LeafView: NSView, @preconcurrency NSTextInputClient {
     }
 
     override func keyUp(with event: NSEvent) {
+        guard acceptsTyping else { return }
         delegate?.leafView(self, didPress: KeyTranslation.keyEvent(event, text: ""))
     }
 
     override func flagsChanged(with event: NSEvent) {
+        guard acceptsTyping else { return }
         delegate?.leafView(self, didPress: KeyTranslation.modifierEvent(event))
     }
 
@@ -196,7 +231,9 @@ final class LeafView: NSView, @preconcurrency NSTextInputClient {
     override func scrollWheel(with event: NSEvent) { delegate?.leafView(self, mouse: event, phase: .scrolled) }
 
     @objc func copy(_ sender: Any?) { delegate?.leafViewCopy(self) }
-    @objc func paste(_ sender: Any?) { delegate?.leafViewPaste(self) }
+    @objc func paste(_ sender: Any?) {
+        if acceptsTyping { delegate?.leafViewPaste(self) }
+    }
 
     func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
@@ -206,7 +243,7 @@ final class LeafView: NSView, @preconcurrency NSTextInputClient {
             if !control { composed = (composed ?? "") + text }
             return
         }
-        if !text.isEmpty { delegate?.leafView(self, didCommit: text) }
+        if !text.isEmpty, acceptsTyping { delegate?.leafView(self, didCommit: text) }
     }
 
     override func doCommand(by selector: Selector) {}

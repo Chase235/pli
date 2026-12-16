@@ -69,6 +69,21 @@ Before a long run, look at the room's dials. A dial's number turns red when your
 
 Two dials near the bottom of the sidebar show how much of your weekly Claude usage you have used. The left dial counts all models. The right dial counts only Claude Fable, which has its own weekly limit. The dials show the account of the room on screen, and pli gets the numbers from Claude Code itself. Click either dial to see more, such as when each limit resets.
 
+## Setup
+
+The first time pli opens, a Claude Code frame named Setup opens in Personal and shows you around. It asks whether you use one Claude account or two, opens Work for the second, names your rooms, pins the repositories you pick as favorites, and opens a frame for each. Setup runs on Sonnet and counts toward your plan. To run it again, choose Set Up pli in the command palette.
+
+Without Claude Code installed, the Setup frame shows a button to Anthropic's install page. Install it, then choose Set Up pli.
+
+## The pli command
+
+In pli's frames, `pli` changes the running app and prints what it did.
+
+- `pli open [--claude] [--room <number>] <folder>` opens a frame in the folder, or brings forward the one open there.
+- `pli favorite [--remove] <folder>...` pins up to nine folders as favorites, or takes them off.
+- `pli room <number> --name <name>` renames a room.
+- `pli key 1` keeps a provider's key for Work in your Keychain, with your typing hidden.
+
 ## Install
 
 Download `pli.dmg` from the latest release, open it, and drag pli to Applications. pli needs a Mac with Apple silicon and macOS 14 or later. To run Claude Code in pli, install Claude Code first.

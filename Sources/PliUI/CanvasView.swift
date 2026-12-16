@@ -467,6 +467,12 @@ final class CanvasView: NSView, SessionObserver, LeafViewDelegate, LiftCoordinat
         view.strip.mark = manager.mark(for: id)
         let isMiniature = geometry?.placement(for: id)?.isMiniature == true
         view.miniatureLabel = isMiniature ? manager.sessionsModel[id]?.spokenName ?? view.strip.name : nil
+        // A miniature shows its frame's last image, so the panel shows only on a frame drawn at full size.
+        if !isMiniature, manager.record(for: id)?.extras[SessionManager.setupMark] == SessionManager.panelMark {
+            view.showSetupPanel { NSWorkspace.shared.open($0) }
+        } else {
+            view.hideSetupPanel()
+        }
     }
 
     func canvasDidChange() { relayout() }

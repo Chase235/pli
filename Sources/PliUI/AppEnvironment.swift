@@ -19,7 +19,13 @@ extension SessionEnvironment {
             helpersDirectory: support.appending(path: "helpers", directoryHint: .isDirectory),
             helperSource: helperSource(bundle), build: "pli \(version) (\(number))",
             processEnvironment: environment, home: NSHomeDirectory(), locale: Locale.current.identifier,
-            loginShell: Account.loginShell())
+            loginShell: Account.loginShell(), cliFolder: cliFolder(bundle))
+    }
+
+    /// The bundle's `Contents/Resources/bin`, when the `pli` there runs.
+    static func cliFolder(_ bundle: Bundle) -> String? {
+        let folder = bundle.bundleURL.appending(path: "Contents/Resources/bin").path
+        return FileManager.default.isExecutableFile(atPath: folder + "/pli") ? folder : nil
     }
 
     /// The bundled helper, or in a SwiftPM build the one beside the app's executable.

@@ -257,3 +257,16 @@ private func shellOutput(_ shell: String, _ script: String) throws -> String {
         #expect(WorkingDirectory.path(fromReport: report) == nil)
     }
 }
+
+extension LoginCommandTests {
+    @Test func setupArgumentsSurviveSpacesAndQuotes() throws {
+        let claude = UUID()
+        let size = try #require(TerminalSize(columns: 80, rows: 24))
+        let spec = LaunchSpec(session: SessionID(), kind: .claude, worktree: "/Users/Ann Lee", size: size, claudeSession: claude,
+            claudeArguments: ["-n", "Setup", "--append-system-prompt-file", "/Users/Ann Lee/Library/Application Support/pli/setup.md",
+                              "--allowedTools", "Bash('/Users/Ann O'\\''Neil/pli' *)", "--", "Show me around pli."])
+        let command = LoginCommand.arguments(for: spec, shell: "/bin/zsh")[3]
+        #expect(command.hasPrefix("claude --session-id \(claude.uuidString.lowercased()) -n Setup --append-system-prompt-file '/Users/Ann Lee/Library/Application Support/pli/setup.md' --allowedTools "))
+        #expect(command.hasSuffix(" -- 'Show me around pli.'; exec /bin/zsh -l"))
+    }
+}

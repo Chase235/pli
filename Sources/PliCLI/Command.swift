@@ -5,22 +5,33 @@ enum CLICommand: Equatable {
     case list
     /// `id` is a short id or a prefix of one, lowercase.
     case attach(id: String, write: Bool)
-    /// A folder as typed, which `main` makes absolute against the working folder.
-    case open(folder: String)
+    /// A folder as typed, which `main` makes absolute against the working folder. `room` counts from 1 on the switch.
+    case open(folder: String, claude: Bool, room: Int?)
+    case favorite(folders: [String], remove: Bool)
+    case room(number: Int, name: String)
+    case key(room: Int)
 
     struct UsageError: Error, Equatable {
         let message: String
     }
 
+    static let maxRoomName = 64
+
     static let usage = """
         usage: pli list
                pli attach [--write] <id>
-               pli open <folder>
+               pli open [--claude] [--room <number>] <folder>
+               pli favorite [--remove] <folder>...
+               pli room <number> --name <name>
+               pli key <room number>
                pli version
 
-        list     shows each live session: its short id, kind, state and worktree
-        attach   shows a session here; --write sends what you type, Ctrl-\\ detaches
-        open     opens a frame in the folder, in the room pli shows, or brings forward the one open there
+        list      shows each live session: its short id, kind, state and worktree
+        attach    shows a session here; --write sends what you type, Ctrl-\\ detaches
+        open      opens a frame in the folder, in the room pli shows or the one numbered, or brings forward the one open there; --claude opens Claude Code
+        favorite  adds the folders to the favorites Cmd-T lists; --remove takes them off
+        room      renames the room numbered on the switch
+        key       keeps a provider's key for the room in the Keychain, with your typing hidden
         """
 
     static func parse(_ arguments: [String]) -> Result<CLICommand, UsageError> {
@@ -41,11 +52,60 @@ enum CLICommand: Equatable {
             }
             return .success(.attach(id: id, write: write))
         case "open":
-            guard rest.count == 1, !rest[0].isEmpty else { return .failure(UsageError(message: "open takes one folder")) }
-            return .success(.open(folder: rest[0]))
+            return parseOpen(rest)
+        case "favorite":
+            let remove = rest.first == "--remove"
+            let folders = remove ? Array(rest.dropFirst()) : rest
+            guard (1 ... 9).contains(folders.count), !folders.contains(where: \.isEmpty) else {
+                return .failure(UsageError(message: "favorite takes one to nine folders"))
+            }
+            return .success(.favorite(folders: folders, remove: remove))
+        case "room":
+            guard rest.count == 3, rest[1] == "--name", let number = roomNumber(rest[0]), isRoomName(rest[2]) else {
+                return .failure(UsageError(message: "room takes a number from 1 to 9 and --name with a name"))
+            }
+            return .success(.room(number: number, name: rest[2]))
+        case "key":
+            guard rest.count == 1, let room = roomNumber(rest[0]) else {
+                return .failure(UsageError(message: "key takes one room number"))
+            }
+            return .success(.key(room: room))
         default:
             return .failure(UsageError(message: "unknown command \(verb)"))
         }
+    }
+
+    /// Flags in any order, then one folder.
+    private static func parseOpen(_ rest: [String]) -> Result<CLICommand, UsageError> {
+        var claude = false
+        var room: Int?
+        var folders: [String] = []
+        var words = rest[...]
+        while let word = words.popFirst() {
+            switch word {
+            case "--claude":
+                claude = true
+            case "--room":
+                guard room == nil, let next = words.popFirst(), let number = roomNumber(next) else {
+                    return .failure(UsageError(message: "--room takes a number from 1 to 9"))
+                }
+                room = number
+            default:
+                folders.append(word)
+            }
+        }
+        guard folders.count == 1, !folders[0].isEmpty else { return .failure(UsageError(message: "open takes one folder")) }
+        return .success(.open(folder: folders[0], claude: claude, room: room))
+    }
+
+    private static func roomNumber(_ text: String) -> Int? {
+        guard text.count == 1, let number = Int(text), (1 ... 9).contains(number) else { return nil }
+        return number
+    }
+
+    private static func isRoomName(_ name: String) -> Bool {
+        !name.isEmpty && name.count <= maxRoomName
+            && !name.unicodeScalars.contains { $0.value < 0x20 || (0x7F ... 0x9F).contains($0.value) }
     }
 
     /// A full session UUID reads as its short id. Otherwise one to eight hex digits.

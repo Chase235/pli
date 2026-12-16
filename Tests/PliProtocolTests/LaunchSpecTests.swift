@@ -130,3 +130,29 @@ private let fullJSON = """
         #expect(throws: LaunchSpec.Problem.tooLarge(bytes: LaunchSpec.maxBytes + 1)) { _ = try LaunchSpec(json: huge) }
     }
 }
+
+extension LaunchSpecTests {
+    @Test func carriesFirstStartArgumentsForANewClaudeSession() throws {
+        let size = try #require(TerminalSize(columns: 80, rows: 24))
+        let spec = LaunchSpec(session: SessionID(), kind: .claude, worktree: "/tmp", size: size, claudeSession: UUID(),
+                              claudeArguments: ["--model", "sonnet"])
+        #expect(try LaunchSpec(json: Array(spec.encoded().utf8)).claudeArguments == ["--model", "sonnet"])
+    }
+
+    @Test func refusesFirstStartArgumentsOnAResumeOrAShell() throws {
+        let size = try #require(TerminalSize(columns: 80, rows: 24))
+        let resumed = LaunchSpec(session: SessionID(), kind: .claude, worktree: "/tmp", size: size, claudeSession: UUID(),
+                                 resume: true, claudeArguments: ["--model", "sonnet"])
+        #expect(throws: LaunchSpec.Problem.claudeArgumentsNotAllowed) { try resumed.validate() }
+        let shell = LaunchSpec(session: SessionID(), kind: .shell, worktree: "/tmp", size: size, claudeArguments: ["x"])
+        #expect(throws: LaunchSpec.Problem.claudeArgumentsNotAllowed) { try shell.validate() }
+        let control = LaunchSpec(session: SessionID(), kind: .claude, worktree: "/tmp", size: size, claudeSession: UUID(),
+                                 claudeArguments: ["a\u{1b}b"])
+        #expect(throws: LaunchSpec.Problem.invalidText(field: "claudeArguments")) { try control.validate() }
+    }
+
+    @Test func readsAnOlderSpecWithoutThem() throws {
+        let json = #"{"columns":80,"kind":"shell","rows":24,"session":"\#(SessionID())","worktree":"/tmp"}"#
+        #expect(try LaunchSpec(json: Array(json.utf8)).claudeArguments == [])
+    }
+}

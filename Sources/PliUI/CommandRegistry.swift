@@ -198,6 +198,7 @@ public final class CommandRegistry: NSObject, NSMenuItemValidation {
 extension CommandID {
     public static let settings: CommandID = "app.settings"
     public static let usage: CommandID = "app.usage"
+    public static let setUp: CommandID = "app.setUp"
     public static let quit: CommandID = "app.quit"
     public static let newFrame: CommandID = "frame.new"
     public static let newClaudeFrame: CommandID = "frame.newClaude"

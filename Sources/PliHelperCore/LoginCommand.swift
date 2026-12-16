@@ -48,6 +48,7 @@ enum LoginCommand {
         if !spec.name.isEmpty {
             words += ["-n", ShellQuote.quote(spec.name, for: dialect)]
         }
+        words += spec.claudeArguments.map { ShellQuote.quote($0, for: dialect) }
         let command = restore(spec.held, for: dialect) + words.joined(separator: " ") + "; exec " + ShellQuote.quote(shell, for: dialect) + " -l"
         return [shell, "-l", "-c", command]
     }
