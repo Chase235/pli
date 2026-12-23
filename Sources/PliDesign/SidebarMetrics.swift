@@ -21,7 +21,7 @@ extension Metrics.Sidebar {
     public static let secondLine: CGFloat = 32
     /// From a state mark to its row's name.
     public static let markGap: CGFloat = 7
-    /// From a folder's name to its count pill.
+    /// From a name to its pill: a folder's count or a frame's model.
     public static let pillGap: CGFloat = 9
     /// The least room between a name and what sits at its right.
     public static let nameGap: CGFloat = 8

@@ -1,4 +1,5 @@
 import Foundation
+import PliDesign
 import PliGit
 import PliProtocol
 import PliState
@@ -53,6 +54,10 @@ protocol AppRequestHandler: AnyObject {
     func unpin(_ worktrees: [String]) -> [String]
     /// The name the room keeps.
     func rename(_ room: Room, to name: String) -> String
+    /// The bots the Grok room lists.
+    func grokBots() -> [GrokBot]
+    /// The bots in `grok-bots.json` once `entry` is kept there, or nil when the file did not read or could not be written.
+    func keepGrokBot(_ entry: GrokBotFile.Entry) -> Result<[GrokBot], GrokBotFile.Refusal>
 }
 
 enum AnswerText {
@@ -67,7 +72,7 @@ enum AnswerText {
     }
 }
 
-/// The app's half of `pli open`, `pli favorite` and `pli room` (SPEC 11.13). Each request comes as a distributed notification
+/// The app's half of `pli open`, `pli favorite`, `pli room` and `pli grok bot` (SPEC 11.13). Each request comes as a distributed notification
 /// whose object is its JSON, and gets one answer the same way. A frame of the room already open in the folder comes
 /// forward instead of a new one. The repository is the folder's main worktree, as git reports it, so the row names it as
 /// it names every frame.
@@ -152,8 +157,27 @@ final class AppRequests {
             guard let spec = Self.room(number) else { return no("there is no room \(number)") }
             guard requestGate.admits(at: now) else { return no("try again in a second") }
             return yes("room \(number) is now " + handler.rename(spec.room, to: name))
+        case .grokBot(let name, let role, let mark):
+            if let problem = GrokBotRules.nameProblem(name) ?? GrokBotRules.roleProblem(role) { return no(problem) }
+            if let mark, GrokMark(rawValue: mark) == nil {
+                return no("there is no mark \(mark); the marks are " + AnswerText.list(GrokMark.allCases.map(\.rawValue)))
+            }
+            guard requestGate.admits(at: now) else { return no("try again in a second") }
+            let bots: [GrokBot]
+            switch handler.keepGrokBot(GrokBotFile.Entry(name: name, role: role, mark: mark)) {
+            case .success(let kept): bots = kept
+            case .failure(.unread): return no("\(GrokBotFile.name) does not read as a list of bots, so pli left it as it was")
+            case .failure(.full): return no("pli keeps \(GrokBotFile.maxBots) bots at most; keep one again by its name to replace it")
+            case .failure(.unwritten): return no("pli could not write \(GrokBotFile.name)")
+            }
+            return yes("kept " + (bots.first { $0.key == name.lowercased() }.map(Self.line) ?? name))
+        case .grokBots:
+            let bots = handler.grokBots()
+            return yes(bots.isEmpty ? "no bots" : bots.map(Self.line).joined(separator: "\n"))
         }
     }
+
+    private static func line(_ bot: GrokBot) -> String { [bot.name, bot.role, bot.mark.rawValue].joined(separator: " \u{B7} ") }
 
     private func path(_ folder: String) -> String { AnswerText.path(folder, home: handler.home) }
 

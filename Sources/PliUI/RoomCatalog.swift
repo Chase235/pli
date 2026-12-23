@@ -36,8 +36,10 @@ struct RoomSpec {
     let refusal: (@MainActor (RoomLaunch) -> String?)?
     /// Variables whose launch values a Claude frame's program keeps, whatever the login shell's startup files set.
     let held: [String]
-    /// What a frame's rows and strip add after its repository, such as the model it runs.
     let detail: (@MainActor (SessionRecord) -> String?)?
+    /// `detail` reaches the label strip alone. A model the room chose goes to the row's pill, in place of the one pli
+    /// reads from the Claude session, as SPEC 11.1 has it.
+    let model: (@MainActor (SessionRecord) -> String?)?
     /// The room's two dials: their titles, how they read, and whether they ask again on a slow period.
     let dials: DialSpec
 
@@ -46,13 +48,14 @@ struct RoomSpec {
         configDirectory: @escaping @MainActor (_ home: String) -> String? = { _ in nil },
         environment: (@MainActor (RoomLaunch) -> [String: String?])? = nil, gate: FrameOpenGate? = nil,
         refusal: (@MainActor (RoomLaunch) -> String?)? = nil, held: [String] = [], detail: (@MainActor (SessionRecord) -> String?)? = nil,
-        dials: DialSpec? = nil
+        model: (@MainActor (SessionRecord) -> String?)? = nil, dials: DialSpec? = nil
     ) {
         self.held = held
         self.dials = dials ?? .claude(configDirectory: configDirectory)
         self.gate = gate
         self.refusal = refusal
         self.detail = detail
+        self.model = model
         self.room = room
         self.name = name
         self.appearance = appearance

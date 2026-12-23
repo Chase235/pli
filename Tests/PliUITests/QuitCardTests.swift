@@ -64,10 +64,7 @@ private final class Stage {
     func cmdQ() { registry.perform(.quit) }
 
     func key(_ code: UInt16, flags: NSEvent.ModifierFlags = []) {
-        let event = NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber,
-            context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
-        panel.keyDown(with: event)
+        panel.keyDown(with: TestKeys.down(code, modifiers: flags, window: window))
     }
 
     func click(_ control: QuitControl) {

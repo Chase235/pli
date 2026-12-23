@@ -438,8 +438,10 @@ final class CanvasView: NSView, SessionObserver, LeafViewDelegate, LiftCoordinat
         if let active = manager.canvas.active, let view = leafViews[active] {
             if window.firstResponder !== view { window.makeFirstResponder(view) }
         } else if let content = roomContent, content.acceptsFirstResponder {
-            // A room that holds no frames hands its keys to what it shows in their place.
-            if window.firstResponder !== content { window.makeFirstResponder(content) }
+            // A room that holds no frames hands its keys to what it shows in their place. A field inside it that holds
+            // them keeps them, so a relayout or the window coming back to the front leaves the caret where it was.
+            let held = (window.firstResponder as? NSView)?.isDescendant(of: content) ?? false
+            if !held { window.makeFirstResponder(content) }
         } else if window.firstResponder !== self {
             window.makeFirstResponder(self)
         }

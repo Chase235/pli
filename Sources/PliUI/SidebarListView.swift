@@ -16,6 +16,10 @@ final class SidebarListView: NSView, NSTextFieldDelegate {
     var allowsFocus = false
     /// Tab leaves the list for the wordmark button.
     var onTab: (() -> Void)?
+    /// The sidebar's drawer, which takes the fingers' scroll past the list's end.
+    weak var drawerPull: SidebarDrawerPull?
+    /// Whether the open drawer lies over a point in window coordinates, where the rows under it take no pointer.
+    var drawerCovers: (NSPoint) -> Bool = { _ in false }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { allowsFocus }
@@ -84,6 +88,16 @@ final class SidebarListView: NSView, NSTextFieldDelegate {
 
     func rowView(_ id: SidebarRowID) -> SidebarRowView? { rowViews[id] }
 
+    /// A row the open drawer lies over, by its middle, leaves what VoiceOver reads.
+    override func accessibilityChildren() -> [Any]? {
+        let children = super.accessibilityChildren() ?? []
+        guard drawerPull?.isOpen == true else { return children }
+        return children.filter { child in
+            guard let row = child as? SidebarRowView else { return true }
+            return !drawerCovers(row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
+        }
+    }
+
     private func makeRowView(_ id: SidebarRowID) -> SidebarRowView {
         let view = SidebarRowView(id: id, controller: controller)
         addSubview(view)
@@ -106,6 +120,7 @@ final class SidebarListView: NSView, NSTextFieldDelegate {
         let point = cardPoint(event)
         pressed = controller.target(at: point)
         pressedInHeader = controller.inHeader(point)
+        if case .row(.frame)? = pressed { drawerPull?.close() }
         if let pressed { controller.pressed(pressed, at: point) }
     }
 
@@ -132,8 +147,16 @@ final class SidebarListView: NSView, NSTextFieldDelegate {
     private var pressedInHeader = false
 
     override func scrollWheel(with event: NSEvent) {
-        let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 10
-        controller?.scroll(by: -delta)
+        let reading = ScrollPhase.reading(event)
+        scroll(delta: reading.delta, phase: reading.phase)
+    }
+
+    /// `delta` is positive toward the list's end. The drawer takes it while it moves and through the glide after. It
+    /// rises from a list already at its end when fingers push on or a wheel burst begins there. The list scrolls the rest.
+    func scroll(delta: CGFloat, phase: ScrollPhase) {
+        guard let controller else { return }
+        if let drawerPull, drawerPull.fromList(delta, phase: phase, listAtEnd: controller.scroll >= controller.maxScroll) { return }
+        controller.scroll(by: delta)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -152,6 +175,7 @@ final class SidebarListView: NSView, NSTextFieldDelegate {
 
     override func keyDown(with event: NSEvent) {
         let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
+        if event.keyCode == 53, editor == nil, let drawerPull, drawerPull.isOpen || drawerPull.isPulling { return drawerPull.close() }
         if event.keyCode == 48, event.modifierFlags.isDisjoint(with: blocked), editor == nil { return onTab?() ?? () }
         guard let controller, event.modifierFlags.isDisjoint(with: blocked), let key = Self.key(for: event),
               controller.handle(key)

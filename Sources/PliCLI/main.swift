@@ -43,8 +43,16 @@ case .success(.room(let number, let name)):
     exit(AppRequestSender.send(AppRequest(verb: .renameRoom(number: number, name: name)), via: DistributedMailbox()))
 case .success(.key(let room)):
     exit(KeyCommand.run(
-        room: room, insideClaudeCode: ProcessInfo.processInfo.environment["CLAUDECODE"] != nil, read: KeyCommand.readHidden,
+        room: room, insideClaudeCode: environment["CLAUDECODE"] != nil, read: { KeyCommand.target(room: room).flatMap(KeyCommand.readHidden) },
         store: KeyCommand.storeWithSecurity, kept: KeyCommand.keptBySecurity))
+case .success(.grokKey):
+    exit(KeyCommand.runGrok(
+        insideClaudeCode: environment["CLAUDECODE"] != nil, read: KeyCommand.readGrok, store: KeyCommand.storeWithSecurity,
+        kept: KeyCommand.keptBySecurity))
+case .success(.grokBot(let name, let role, let mark)):
+    exit(AppRequestSender.send(AppRequest(verb: .grokBot(name: name, role: role, mark: mark)), via: DistributedMailbox()))
+case .success(.grokBots):
+    exit(AppRequestSender.send(AppRequest(verb: .grokBots), via: DistributedMailbox()))
 case .failure(let error):
     printError("pli: \(error.message)\n\n" + CLICommand.usage)
     exit(64)

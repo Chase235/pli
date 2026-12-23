@@ -178,12 +178,7 @@ enum SidebarKeyCode {
     }
 
     var characters: String {
-        switch self {
-        case .character(let text): text
-        case .return: "\r"
-        case .escape: "\u{1b}"
-        case .delete: "\u{7f}"
-        default: ""
-        }
+        if case .character(let text) = self { return text }
+        return TestKeys.characters(code)
     }
 }

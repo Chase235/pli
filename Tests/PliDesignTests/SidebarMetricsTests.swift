@@ -14,7 +14,7 @@ import Testing
             "the loose frames start \(written(sidebar.sectionGap)) pt below the last folder",
             "center \(written(sidebar.firstLine)) pt and \(written(sidebar.secondLine)) pt below the row's top",
             "A mark sits \(written(sidebar.markGap)) pt before its name",
-            "a folder's count pill \(written(sidebar.pillGap)) pt after its name",
+            "a folder's count pill and a frame's model pill \(written(sidebar.pillGap)) pt after the name",
             "the focus ring is \(written(sidebar.focusRing)) pt",
             "The rename field is \(written(sidebar.editorHeight)) pt tall and its text sits \(written(sidebar.editorTextInset)) pt inside its edge",
             "A hidden sidebar rests \(written(sidebar.slideClearance)) pt past the window's left edge",

@@ -3,9 +3,11 @@ import PliDesign
 import PliState
 
 /// The room switch (SPEC 11.13): one equal segment per room, the shown room's filled, each hidden room's most urgent
-/// mark at its segment's right edge. The plate opens Settings.
+/// mark at its segment's right edge. The plate opens Settings. A room that holds no frames draws its header from
+/// `headers` under the switch, where a room of frames starts its list.
 @MainActor
 final class SwitchNavigator: RoomNavigator {
+    let headers: RoomHeaders
     private weak var sidebar: SidebarView?
     private let outline = QuietLayer()
     /// The fill under the shown room's segment.
@@ -15,7 +17,8 @@ final class SwitchNavigator: RoomNavigator {
     private(set) var roomMarks: [Room: MarkLayer] = [:]
     private weak var host: CALayer?
 
-    init() {
+    init(headers: RoomHeaders = RoomHeaders()) {
+        self.headers = headers
         outline.cornerRadius = Metrics.ViewSwitch.radius
         outline.cornerCurve = .continuous
         outline.borderWidth = Metrics.hairline
@@ -23,7 +26,10 @@ final class SwitchNavigator: RoomNavigator {
         currentSegment.cornerCurve = .continuous
     }
 
-    func attach(to sidebar: SidebarView) { self.sidebar = sidebar }
+    func attach(to sidebar: SidebarView) {
+        self.sidebar = sidebar
+        headers.onChange = { [weak sidebar] in sidebar?.controller?.reload() }
+    }
 
     func detach() {
         for layer in [outline, currentSegment] + Array(titles.values) + Array(roomMarks.values) as [CALayer] {
@@ -31,6 +37,8 @@ final class SwitchNavigator: RoomNavigator {
         }
         titles = [:]
         roomMarks = [:]
+        headers.detach(except: nil)
+        headers.onChange = {}
         host = nil
         sidebar = nil
     }
@@ -39,9 +47,33 @@ final class SwitchNavigator: RoomNavigator {
 
     func dismiss() {}
 
-    func renameFrame(for room: Room, in frame: CGRect) -> CGRect? { Self.segment(room, in: frame) }
+    func renameFrame(for room: Room, in frame: CGRect) -> CGRect? { Self.segment(room, in: Self.switchFrame(in: frame)) }
 
-    func headerHeight(width: CGFloat) -> CGFloat { Metrics.ViewSwitch.height }
+    private var shownHeader: (any RoomContentHeader)? {
+        guard let room = sidebar?.controller?.host.room else { return nil }
+        return headers[RoomCatalog.content(of: room)]
+    }
+
+    func headerHeight(width: CGFloat) -> CGFloat {
+        guard let header = shownHeader else { return Metrics.ViewSwitch.height }
+        return Metrics.ViewSwitch.height + Metrics.Sidebar.listGap + header.height(width: width)
+    }
+
+    /// The switch at the header's top.
+    nonisolated static func switchFrame(in frame: CGRect) -> CGRect {
+        CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: min(frame.height, Metrics.ViewSwitch.height))
+    }
+
+    /// A room's own header, a list gap under the switch.
+    nonisolated static func contentFrame(in frame: CGRect) -> CGRect {
+        let top = frame.minY + Metrics.ViewSwitch.height + Metrics.Sidebar.listGap
+        return CGRect(x: frame.minX, y: top, width: frame.width, height: max(0, frame.maxY - top))
+    }
+
+    func headerClick(at point: CGPoint, in frame: CGRect) -> Bool {
+        guard let header = shownHeader else { return false }
+        return header.click(at: point, in: Self.contentFrame(in: frame))
+    }
 
     /// The segments, one per room in the catalog's order, inside the outline and equal in width: the current one is
     /// 24 pt tall, 3 pt in.
@@ -60,13 +92,19 @@ final class SwitchNavigator: RoomNavigator {
     }
 
     func room(at point: CGPoint, in frame: CGRect) -> Room? {
+        let frame = Self.switchFrame(in: frame)
         guard frame.contains(point) else { return nil }
         let segments = Self.segments(in: frame, count: RoomCatalog.rooms.count)
         let index = segments.lastIndex { point.x >= $0.minX } ?? 0
         return RoomCatalog.rooms[index].room
     }
 
-    func layoutHeader(in frame: CGRect, drawing: SidebarDrawing, into layer: CALayer) {
+    func layoutHeader(in header: CGRect, drawing: SidebarDrawing, into layer: CALayer) {
+        let frame = Self.switchFrame(in: header)
+        var drawing = drawing
+        drawing.waiting.merge(headers.waiting) { FramesList.rollUp([$0, $1]) ?? $0 }
+        _ = headers.layout(
+            RoomCatalog.content(of: drawing.view), in: Self.contentFrame(in: header), drawing: drawing, into: layer, sidebar: sidebar)
         if host !== layer {
             host = layer
             for sublayer in [outline, currentSegment] { layer.addSublayer(sublayer) }

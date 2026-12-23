@@ -1,0 +1,43 @@
+{
+  "items": [
+    {
+      "id": "bc-4a1f2c3d-5e6f-4a7b-8c9d-000000000002",
+      "name": "Fern_Plan the spring beds",
+      "status": "ACTIVE",
+      "env": { "type": "cloud" },
+      "url": "https://cursor.com/agents/bc-4a1f2c3d-5e6f-4a7b-8c9d-000000000002",
+      "createdAt": "2026-12-21T17:02:11.512Z",
+      "updatedAt": "2026-12-21T17:09:48.031Z",
+      "latestRunId": "run-4a1f2c3d-5e6f-4a7b-8c9d-000000000002",
+      "repos": [{ "url": "https://github.com/example/garden", "startingRef": "main" }],
+      "workOnCurrentBranch": false,
+      "autoCreatePR": true
+    },
+    {
+      "id": "bc-4a1f2c3d-5e6f-4a7b-8c9d-000000000003",
+      "name": "dory_Scale the bread recipe",
+      "status": "ACTIVE",
+      "env": { "type": "cloud" },
+      "url": "https://cursor.com/agents/bc-4a1f2c3d-5e6f-4a7b-8c9d-000000000003",
+      "createdAt": "2026-12-21T16:40:02.204Z",
+      "updatedAt": "2026-12-21T16:58:30.977Z",
+      "latestRunId": "run-4a1f2c3d-5e6f-4a7b-8c9d-000000000003",
+      "repos": [{ "url": "https://github.com/example/recipes.git" }],
+      "workOnCurrentBranch": false,
+      "autoCreatePR": false
+    },
+    {
+      "id": "bc-4a1f2c3d-5e6f-4a7b-8c9d-000000000004",
+      "name": "Compare three tents",
+      "status": "ACTIVE",
+      "env": { "type": "cloud" },
+      "url": "https://cursor.com/agents/bc-4a1f2c3d-5e6f-4a7b-8c9d-000000000004",
+      "createdAt": "2026-12-21T15:12:44Z",
+      "updatedAt": "2026-12-21T15:20:09Z",
+      "latestRunId": "run-4a1f2c3d-5e6f-4a7b-8c9d-000000000004",
+      "repos": [],
+      "autoCreatePR": false
+    }
+  ],
+  "nextCursor": "bc-4a1f2c3d-5e6f-4a7b-8c9d-000000000004"
+}

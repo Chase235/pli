@@ -33,6 +33,7 @@ final class SidebarRowView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
+        if let list = superview as? SidebarListView, list.drawerCovers(event.locationInWindow) { return }
         controller?.pointerEntered(id)
     }
 
@@ -68,7 +69,9 @@ final class SidebarRowView: NSView {
 }
 
 extension SessionSummary {
-    /// What a screen reader says for a frame: its number, worktree, repository and state. A sidebar row and a miniature
-    /// on the canvas say it the same way.
-    var spokenName: String { "Frame \(number), \(worktree), \(repository), \(mark.stateWord)" }
+    /// What a screen reader says for a frame: its number, worktree, repository, model and state. A sidebar row and a
+    /// miniature on the canvas say it the same way.
+    var spokenName: String {
+        (["Frame \(number)", worktree, repository] + [model].compactMap(\.self) + [mark.stateWord]).joined(separator: ", ")
+    }
 }

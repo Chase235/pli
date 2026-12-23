@@ -26,6 +26,7 @@ public enum SidebarScene: String, CaseIterable, Sendable {
     case frameRenameEditing
     /// The same view after the rename: the third frame has the name it was given, and the fourth one too long for its row.
     case frameRenamed
+    case models
 }
 
 /// The usage gauges' states of SPEC 11.12 over the Frames view, on synthetic readings at a fixed time.
@@ -73,7 +74,9 @@ public enum SidebarCapture {
         let host: SyntheticHost
 
         init(scene: SidebarScene, appearance: Appearance, scale: CGFloat, size: CGSize, frames: Int? = nil) {
-            host = SyntheticHost(frames: frames, active: scene == .thirdActive ? 2 : 0, otherRoom: scene == .otherRoomWaiting ? .ring : nil)
+            host = SyntheticHost(
+                frames: frames, active: scene == .thirdActive ? 2 : 0, otherRoom: scene == .otherRoomWaiting ? .ring : nil,
+                models: scene == .models)
             view = SidebarView(frame: CGRect(origin: .zero, size: size))
             view.palette = appearance
             view.scaleOverride = scale
@@ -94,7 +97,7 @@ public enum SidebarCapture {
                 controller.focus(.frame(host.summaries[2].id))
             case .thirdActive:
                 break
-            case .rowHover:
+            case .rowHover, .models:
                 controller.pointerEntered(.frame(host.summaries[1].id))
             case .wordmarkHover:
                 // A still shows the hover run's held frame.
@@ -248,8 +251,9 @@ final class SyntheticHost: SidebarHost {
     /// With no `frames`, the six frames of the reference renders, three of them on canvas. With a count, that many
     /// frames, every one on canvas, as the canvas holds up to ten. `active` is the index of the frame made active, which
     /// swaps numbers with the first as the canvas does and moves no row. `otherRoom` is the hidden room's mark.
-    init(frames: Int? = nil, active: Int = 0, otherRoom: Mark? = nil) {
+    init(frames: Int? = nil, active: Int = 0, otherRoom: Mark? = nil, models: Bool = false) {
         self.otherRoom = otherRoom
+        let named: [String?] = ["Fable", "Opus", "Sonnet", "Fable", nil, "Haiku", "Opus", "Fable", "Sonnet", "Opus"]
         let specs: [(String, String, Mark, Bool)] = [
             ("fix-ledger-totals", "atlas", .filledDot, true), ("pricing-v2", "atlas", .ring, true),
             ("cache-eviction", "harbor", .smallDimDot, true), ("onboarding-flow", "atlas", .ring, false),
@@ -265,7 +269,7 @@ final class SyntheticHost: SidebarHost {
             summaries.append(SessionSummary(
                 id: id, number: slot + 1, repository: spec.1, worktree: spec.0,
                 isOnCanvas: frames != nil || spec.3 && index < 3, isActive: index == lit, mark: spec.2, folder: nil,
-                creationOrder: index + 1))
+                creationOrder: index + 1, model: models ? named[index] : nil))
             let root = "/src/\(spec.1)"
             places[id] = SessionPlace(worktree: index == 0 ? root : "\(root)/.claude/worktrees/\(spec.0)", repository: root)
         }
@@ -292,7 +296,7 @@ final class SyntheticHost: SidebarHost {
             SessionSummary(
                 id: summary.id, number: summary.number, repository: summary.repository, worktree: summary.worktree,
                 isOnCanvas: summary.isOnCanvas, isActive: summary.isActive, mark: summary.mark, folder: folders.folder(holding: summary.id)?.id,
-                creationOrder: summary.creationOrder)
+                creationOrder: summary.creationOrder, model: summary.model)
         }
         // The model lists frames in number order, the active one first, as the session manager publishes them.
         sessionsModel.publish(
@@ -315,7 +319,7 @@ final class SyntheticHost: SidebarHost {
         let item = summaries[index]
         summaries[index] = SessionSummary(
             id: item.id, number: item.number, repository: item.repository, worktree: name, isOnCanvas: item.isOnCanvas,
-            isActive: item.isActive, mark: item.mark, folder: item.folder, creationOrder: item.creationOrder)
+            isActive: item.isActive, mark: item.mark, folder: item.folder, creationOrder: item.creationOrder, model: item.model)
         publish()
     }
     func activate(_ id: SessionID) {}

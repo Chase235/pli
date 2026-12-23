@@ -4,10 +4,10 @@ import PliState
 import PliUI
 
 let arguments = CommandLine.arguments
-guard arguments.count == 2 || arguments.count == 3 && ["palette", "settings", "splash", "ten-frames", "canvas-refill", "sidebar-states", "shell-frames", "wordmark-plate", "quit-confirm", "frame-rename", "spiral-cascade", "usage-gauges", "usage-card", "setup-panel", "logo"].contains(arguments[2]),
+guard arguments.count == 2 || arguments.count == 3 && ["palette", "settings", "splash", "ten-frames", "canvas-refill", "sidebar-states", "shell-frames", "wordmark-plate", "quit-confirm", "frame-rename", "spiral-cascade", "usage-gauges", "usage-card", "setup-panel", "logo", "model-pill"].contains(arguments[2]),
       arguments[1].hasPrefix("/")
 else {
-    FileHandle.standardError.write(Data("usage: pli-capture <absolute folder> [palette|settings|splash|ten-frames|canvas-refill|sidebar-states|shell-frames|wordmark-plate|quit-confirm|frame-rename|spiral-cascade|usage-gauges|usage-card|setup-panel|logo]\n".utf8))
+    FileHandle.standardError.write(Data("usage: pli-capture <absolute folder> [palette|settings|splash|ten-frames|canvas-refill|sidebar-states|shell-frames|wordmark-plate|quit-confirm|frame-rename|spiral-cascade|usage-gauges|usage-card|setup-panel|logo|model-pill]\n".utf8))
     exit(2)
 }
 let folder = URL(fileURLWithPath: arguments[1], isDirectory: true)
@@ -33,6 +33,7 @@ let spiralCascadeOnly = arguments.count == 3 && arguments[2] == "spiral-cascade"
 let usageGaugesOnly = arguments.count == 3 && arguments[2] == "usage-gauges"
 let usageCardOnly = arguments.count == 3 && arguments[2] == "usage-card"
 let setupPanelOnly = arguments.count == 3 && arguments[2] == "setup-panel"
+let modelPillOnly = arguments.count == 3 && arguments[2] == "model-pill"
 
 let shell = "\u{1b}[32m~/src/harbor\u{1b}[0m \u{1b}[2mcache-eviction\u{1b}[0m\r\n$ swift test\r\n"
     + "Building for debugging...\r\n[42/42] Linking HarborPackageTests\r\n\u{1b}[1mTest Suite 'All tests' passed.\u{1b}[0m\r\n"
@@ -513,6 +514,14 @@ func run() -> Int32 {
         }
         if sidebarStatesOnly {
             try runSidebarStates()
+            return 0
+        }
+        if modelPillOnly {
+            for appearance in Appearance.allCases {
+                let url = folder.appending(path: "sidebar-models-\(appearance).png")
+                try write(try SidebarCapture.render(.models, appearance: appearance), to: url)
+                print(url.path)
+            }
             return 0
         }
         if wordmarkPlateOnly {

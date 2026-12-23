@@ -23,6 +23,11 @@ import Testing
         (["favorite", "--remove", "a"], .favorite(folders: ["a"], remove: true)),
         (["room", "1", "--name", "Studio"], .room(number: 1, name: "Studio")),
         (["key", "1"], .key(room: 1)),
+        (["grok", "key"], .grokKey),
+        (["grok", "bot", "Fern", "Plants"], .grokBot(name: "Fern", role: "Plants", mark: nil)),
+        (["grok", "bot", "Ludo", "Games", "--mark", "tab"], .grokBot(name: "Ludo", role: "Games", mark: "tab")),
+        (["grok", "bot", "--mark", "orbit", "Dory", "Recipes"], .grokBot(name: "Dory", role: "Recipes", mark: "orbit")),
+        (["grok", "bots"], .grokBots),
     ])
     func readsEveryForm(arguments: [String], expected: CLICommand) {
         #expect(CLICommand.parse(arguments) == .success(expected))
@@ -43,6 +48,29 @@ import Testing
         }
     }
 
+    private static let grokRefusals: [[String]] = [
+        ["grok"], ["grok", "keys"], ["grok", "key", "sk-abc"], ["grok", "bots", "Fern"], ["grok", "bot"], ["grok", "bot", "Fern"],
+        ["grok", "bot", "Fern", "Plants", "extra"], ["grok", "bot", "Fern_2", "Plants"], ["grok", "bot", "Fern", ""],
+        ["grok", "bot", String(repeating: "a", count: 33), "Plants"], ["grok", "bot", "Fern", String(repeating: "r", count: 41)],
+        ["grok", "bot", "Fern", "Plants", "--mark"], ["grok", "bot", "Fern", "Plants", "--mark", ""],
+        ["grok", "bot", "Fern", "Plants", "--mark", "tab", "--mark", "mast"], ["grok", "bot", "Fe\u{1B}rn", "Plants"],
+        ["grok", "bot", "Fe\u{202E}rn", "Plants"], ["grok", "bot", "Fern", "Plants\u{2028}"],
+    ]
+
+    /// The key never rides in an argument, so `grok key` with one is refused before anything reads it.
+    @Test(arguments: grokRefusals)
+    func refusesAGrokFormItDoesNotKnow(arguments: [String]) {
+        guard case .failure = CLICommand.parse(arguments) else {
+            Issue.record("accepted \(arguments)")
+            return
+        }
+    }
+
+    @Test func aGrokBotItWouldRefuseSaysWhy() {
+        #expect(CLICommand.parse(["grok", "bot", "Fern_2", "Plants"]) == .failure(.init(message: "a bot's name cannot hold an underscore")))
+        #expect(CLICommand.parse(["grok", "nope"]) == .failure(.init(message: "grok takes key, bot or bots")))
+    }
+
     @Test func usageReadsAsApproved() {
         #expect(CLICommand.usage == """
             usage: pli list
@@ -51,6 +79,9 @@ import Testing
                    pli favorite [--remove] <folder>...
                    pli room <number> --name <name>
                    pli key <room number>
+                   pli grok key
+                   pli grok bot <name> <role> [--mark <mark>]
+                   pli grok bots
                    pli version
 
             list      shows each live session: its short id, kind, state and worktree
@@ -59,6 +90,8 @@ import Testing
             favorite  adds the folders to the favorites Cmd-T lists; --remove takes them off
             room      renames the room numbered on the switch
             key       keeps a provider's key for the room in the Keychain, with your typing hidden
+            grok      key keeps a Grok Build key in the Keychain, pasted at its prompt or piped in; bot names a Grok Bot and
+                      its role, with a mark if you choose one; bots lists the bots the Grok room shows
             """)
     }
 }
@@ -188,6 +221,37 @@ final class FakeMailbox: AppMailbox {
         let code = KeyCommand.run(
             room: 1, insideClaudeCode: true, read: { asked += 1; return "sk-abc" }, store: { _ in 0 }, kept: { _ in "sk-abc" })
         #expect(code == 1 && asked == 0)
+    }
+
+    @Test func aGrokKeyGoesToItsOwnItem() {
+        #expect(KeyCommand.grok == KeyCommand.Target(service: "pli-grok-build-api-key", name: "Grok"))
+        var stored: [String] = []
+        let kept: (String) -> String? = { $0 == "pli-grok-build-api-key" ? "key-abc" : nil }
+        #expect(KeyCommand.runGrok(read: { "key-abc\n" }, store: { stored.append($0); return 0 }, kept: kept) == 0)
+        #expect(stored == ["add-generic-password -U -s \"pli-grok-build-api-key\" -a \"pli\" -w \"key-abc\"\n"])
+        #expect(KeyCommand.runGrok(read: { "" }, store: { _ in 0 }, kept: kept) == 1)
+        #expect(KeyCommand.runGrok(read: { "key-new" }, store: { _ in 0 }, kept: kept) == 1, "a key that did not read back")
+    }
+
+    /// The Setup agent runs pli's commands, so the key is pasted only where the person runs `pli grok key` themselves.
+    @Test func claudeCodeCannotAskForTheGrokKey() {
+        var asked = 0
+        let code = KeyCommand.runGrok(
+            insideClaudeCode: true, read: { asked += 1; return "key-abc" }, store: { _ in 0 }, kept: { _ in "key-abc" })
+        #expect(code == 1 && asked == 0)
+    }
+
+    @Test func aPipedKeyIsReadToItsEndAndNoFurther() throws {
+        let pipe = Pipe()
+        pipe.fileHandleForWriting.write(Data("key-abc\n".utf8))
+        try pipe.fileHandleForWriting.close()
+        #expect(KeyCommand.readPiped(pipe.fileHandleForReading) == "key-abc\n")
+        let long = Pipe()
+        long.fileHandleForWriting.write(Data(String(repeating: "k", count: KeyCommand.maxKeyBytes + 50).utf8))
+        try long.fileHandleForWriting.close()
+        let read = try #require(KeyCommand.readPiped(long.fileHandleForReading))
+        #expect(read.utf8.count == KeyCommand.maxKeyBytes + 1, "one byte past the longest key, so it reads too long")
+        #expect(KeyCommand.securityScript(service: KeyCommand.grok.service, key: read) == nil)
     }
 
     @Test func aKeyTheKeychainDidNotKeepIsNotReportedKept() {

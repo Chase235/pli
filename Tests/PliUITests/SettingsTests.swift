@@ -62,10 +62,7 @@ private final class Stage {
     var panel: SettingsPanelView { presenter.overlay!.panel }
 
     func key(_ code: UInt16, shift: Bool = false) {
-        let event = NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: shift ? [.shift] : [], timestamp: 0, windowNumber: window.windowNumber,
-            context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
-        panel.keyDown(with: event)
+        panel.keyDown(with: TestKeys.down(code, modifiers: shift ? [.shift] : [], window: window))
     }
 
     func click(_ control: SettingsControl) {
@@ -874,9 +871,9 @@ private final class Stage {
         button.onActivate = { presses += 1 }
         button.returnFocus = { returned += 1 }
         for code: UInt16 in [36, 49] {
-            button.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: stage.window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!)
+            button.keyDown(with: TestKeys.down(code, window: stage.window))
         }
-        button.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: stage.window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 53)!)
+        button.keyDown(with: TestKeys.down(53, window: stage.window))
         #expect(presses == 2 && returned == 1)
         stage.close()
     }

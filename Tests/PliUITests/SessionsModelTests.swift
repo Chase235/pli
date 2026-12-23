@@ -18,7 +18,8 @@ private func record(_ id: SessionID, worktree: String = "/src/atlas/.claude/work
         let dormant = SessionID()
         try harness.store.save(AppState(
             canvas: [one.session, two.session],
-            sessions: [record(one.session), record(two.session, worktree: "/src/harbor", repository: "/src/harbor"), record(dormant, worktree: "/tmp", repository: "/tmp")]))
+            sessions: [record(one.session), record(two.session, worktree: "/src/harbor", repository: "/src/harbor"), record(dormant, worktree: "/tmp", repository: "/tmp")],
+            parked: [dormant]))
         harness.manager.start()
         let model = harness.manager.sessionsModel
         #expect(model.sessions.map(\.id) == [one.session, two.session, dormant])

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What `pli open`, `pli favorite` and `pli room` ask the running app. The object of the distributed notification is this
+/// What `pli open`, `pli favorite`, `pli room` and `pli grok bot` ask the running app. The object of the distributed notification is this
 /// value as JSON, since a distributed notification carries only a string across processes.
 public struct AppRequest: Codable, Hashable, Sendable {
     public static let name = Notification.Name("com.chasegobble.pli.request")
@@ -10,6 +10,9 @@ public struct AppRequest: Codable, Hashable, Sendable {
         case open(folder: String, claude: Bool, room: Int?)
         case favorite(folders: [String], remove: Bool)
         case renameRoom(number: Int, name: String)
+        /// Adds the bot to `grok-bots.json`, or replaces the one of its name. A nil mark keeps the one it had.
+        case grokBot(name: String, role: String, mark: String?)
+        case grokBots
     }
 
     public var id: UUID

@@ -240,12 +240,8 @@ import Testing
         saved.agent = .working
         try harness.store.save(AppState(canvas: [id], sessions: [saved]))
         harness.manager.start()
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(spec(at: specOut) == nil, "nothing starts until the frame is opened")
-        #expect(harness.manager.status(for: id) == .dormant)
-        harness.manager.activate(id)
-        #expect(harness.manager.canvas.active == id)
-        #expect(await eventually { spec(at: specOut) != nil })
+        #expect(harness.manager.canvas.active == id, "the frame comes back where it was")
+        #expect(await eventually { spec(at: specOut) != nil }, "and starts with no one opening it")
         let launched = try #require(spec(at: specOut))
         #expect(launched.session == id)
         #expect(launched.kind == .shell)
@@ -253,6 +249,59 @@ import Testing
         #expect(launched.claudeSession == nil)
         #expect(!launched.resume)
         #expect(harness.manager.record(for: id)?.kind == .shell)
+    }
+
+    @Test func aShellFrameThatWasRunningClaudeResumesItsConversationAfterAReboot() async throws {
+        let test = try TestRuntime()
+        let (helper, specOut) = try stand(in: test)
+        let harness = try Harness(test: test, helper: helper)
+        let id = SessionID()
+        let conversation = Conversation(session: UUID(), folder: test.base.path)
+        var saved = record(id, kind: .shell, worktree: "/private/tmp")
+        saved.conversation = conversation
+        try harness.store.save(AppState(canvas: [id], sessions: [saved]))
+        harness.manager.start()
+        #expect(await eventually { spec(at: specOut) != nil })
+        let launched = try #require(spec(at: specOut))
+        #expect(launched.kind == .claude, "it runs claude --resume, then the login shell")
+        #expect(launched.claudeSession == conversation.session)
+        #expect(launched.resume)
+        #expect(launched.worktree == conversation.folder, "in the folder the conversation ran in")
+        #expect(launched.claudeArguments.isEmpty)
+        #expect(harness.manager.record(for: id)?.kind == .shell, "the frame stays a shell frame")
+        #expect(harness.manager.record(for: id)?.conversation == conversation)
+    }
+
+    @Test func aConversationWhoseFolderIsGoneStartsAFreshShellInTheWorktree() async throws {
+        let test = try TestRuntime()
+        let (helper, specOut) = try stand(in: test)
+        let harness = try Harness(test: test, helper: helper)
+        let id = SessionID()
+        var saved = record(id, kind: .shell, worktree: "/private/tmp")
+        saved.conversation = Conversation(session: UUID(), folder: test.base.appendingPathComponent("removed").path)
+        try harness.store.save(AppState(canvas: [id], sessions: [saved]))
+        harness.manager.start()
+        #expect(await eventually { spec(at: specOut) != nil })
+        let launched = try #require(spec(at: specOut))
+        #expect(launched.kind == .shell)
+        #expect(launched.worktree == "/private/tmp")
+        #expect(!launched.resume)
+    }
+
+    @Test func aClaudeFrameResumesTheConversationLastSeenInItAndStartsFreshOnItsOwnId() throws {
+        let harness = try Harness()
+        let started = UUID()
+        var claude = record(SessionID(), kind: .claude(session: started), worktree: "/src/atlas")
+        claude.conversation = Conversation(session: UUID(), folder: "/src/atlas/app")
+        let size = try #require(TerminalSize(columns: 80, rows: 24))
+        let environment = harness.manager.environment
+        let first = SessionManager.launchSpec(claude, size: size, resume: false, environment: environment, room: .personal) { _ in true }
+        #expect(first.claudeSession == started && !first.resume && first.worktree == "/src/atlas")
+        let resumed = SessionManager.launchSpec(claude, size: size, resume: true, environment: environment, room: .personal) { _ in true }
+        #expect(resumed.claudeSession == claude.conversation?.session, "a /clear or a new claude in the frame moved it on")
+        #expect(resumed.resume && resumed.worktree == "/src/atlas/app")
+        let gone = SessionManager.launchSpec(claude, size: size, resume: true, environment: environment, room: .personal) { _ in false }
+        #expect(gone.claudeSession == started && gone.resume && gone.worktree == "/src/atlas", "with its folder gone, its own id")
     }
 
     // MARK: Records

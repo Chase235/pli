@@ -36,7 +36,7 @@ enum NewLeaf: Sendable {
 /// Owns every session, as SPEC 6 lays out: their helpers, links, mirrors and records, and the canvas order.
 ///
 /// On canvas a live session holds an interactive link and a mirror. Off canvas it holds an events link and
-/// nothing else. A session with no helper is dormant until its leaf is opened. Structural changes are saved
+/// nothing else. A session with no helper is dormant until its leaf comes on canvas. Structural changes are saved
 /// after a quiet pause.
 @MainActor
 final class SessionManager {
@@ -108,13 +108,15 @@ final class SessionManager {
     private var nextLinkID = 0
     private var pendingSave: DispatchWorkItem?
     private let io = DispatchQueue(label: "com.chasegobble.pli.io", qos: .userInitiated)
+    private let claudeSessions: ClaudeSessions
     private let saveQueue = DispatchQueue(label: "com.chasegobble.pli.state", qos: .utility)
     private let store: StateStore
     private let launcher: HelperLauncher
     private let log = Logger(subsystem: "com.chasegobble.pli", category: "sessions")
 
-    init(environment: SessionEnvironment) {
+    init(environment: SessionEnvironment, claudeSessions: ClaudeSessions = ClaudeSessions()) {
         self.environment = environment
+        self.claudeSessions = claudeSessions
         store = StateStore(
             directory: environment.stateDirectory,
             roomAliases: UserDefaults.standard.dictionary(forKey: "roomAliases") as? [String: String] ?? [:])
@@ -124,6 +126,13 @@ final class SessionManager {
     }
 
     func record(for id: SessionID) -> SessionRecord? { sessions[id]?.record }
+
+    /// Every session in every room with the place it works in: the shown room's first, then the rest, oldest first.
+    var places: [(SessionID, SessionPlace)] {
+        sessions.values.map(\.record)
+            .sorted { ($0.room == room ? 0 : 1, $0.created) < ($1.room == room ? 0 : 1, $1.created) }
+            .map { ($0.id, SessionPlace(worktree: $0.worktree, repository: $0.repository)) }
+    }
     func status(for id: SessionID) -> SessionStatus? { sessions[id]?.status }
     func terminal(for id: SessionID) -> Terminal? { sessions[id]?.mirror?.terminal }
     func title(for id: SessionID) -> String? { sessions[id]?.title }
@@ -171,18 +180,23 @@ final class SessionManager {
             sessions[info.session] = Session(record: record, status: .connecting)
             adopted.append(info.session)
         }
-        // Every live session that was not parked returns to the canvas, up to the cap. The cap only limits what shows.
+        // Every session that was not parked returns to the canvas, up to the cap, a dormant one too: after a reboot each
+        // frame comes back where it was (SPEC 6.5). The cap only limits what shows.
         func launched(_ which: Room) -> CanvasModel {
             let mine = { [sessions] (id: SessionID) in sessions[id]?.record.room == which }
             return CanvasModel.launched(
                 canvas: (saved.canvas + adopted).filter(mine), others: saved.sessions.map(\.id).filter(mine),
-                live: Set(sessions.filter { $0.value.isConnected && $0.value.record.room == which }.keys),
+                live: Set(sessions.filter { $0.value.record.room == which }.keys),
                 parked: Set(saved.parked.filter(mine)), cap: cap)
         }
         canvas = launched(room)
         hidden = Dictionary(uniqueKeysWithValues: RoomCatalog.rooms.filter { $0.room != room }.map { ($0.room, launched($0.room)) })
         for id in canvas.leaves + hiddenLeaves where sessions[id]?.isConnected == true {
             connect(id)
+        }
+        // A frame on screen whose helper is gone starts again now; any other starts when it comes on canvas.
+        for id in canvas.onCanvas where sessions[id]?.status == .dormant {
+            restart(id)
         }
         canvasChanged()
         // What was adopted or reordered here is in memory only until a save, which a crash would lose.
@@ -479,11 +493,12 @@ final class SessionManager {
         sessionChanged(id)
     }
 
+    /// A Claude frame resumes its conversation, and so does a shell frame that was running Claude Code (SPEC 6.5).
     private func respawn(_ session: Session) {
         if case .claude = session.record.kind {
             spawn(session.record.id, resume: true)
         } else {
-            spawn(session.record.id, resume: false)
+            spawn(session.record.id, resume: session.record.conversation != nil)
         }
     }
 
@@ -625,7 +640,8 @@ final class SessionManager {
                 id: id, number: index + 1, repository: LaunchPlan.name(worktree: record.repository, home: environment.home),
                 worktree: record.name, isOnCanvas: index < onCanvas, isActive: index == 0 && onCanvas > 0, mark: mark(for: id),
                 folder: folders.folder(holding: id)?.id, creationOrder: creation[id],
-                detail: RoomCatalog.spec(record.room)?.detail?(record))
+                detail: RoomCatalog.spec(record.room)?.detail?(record),
+                model: RoomCatalog.spec(record.room)?.model?(record) ?? sessions[id]?.model)
         }
         let waiting = hidden.compactMapValues { FramesList.rollUp($0.leaves.map { mark(for: $0) }) }
         var running: [Room: Int] = [:]
@@ -910,15 +926,10 @@ final class SessionManager {
         case (.failed(.connect), .connecting) where session.restarting:
             return respawn(session)
         case (.failed(.connect), .connecting) where !session.spawned:
+            // Its helper is gone though its info file stayed, as a reboot can leave it. The frame keeps its place: on
+            // screen it starts again now, and anywhere else when it comes on canvas.
             session.status = .dormant
-            // Off canvas as well as on it: a grow must not bring back a frame with no program to show. A frame of the hidden
-            // room parks in its own canvas, which has no mirrors to move.
-            if let other = hiddenRoom(holding: id) {
-                _ = hidden[other]?.park(id)
-            } else {
-                apply(canvas.park(id))
-                refill()
-            }
+            if canvas.onCanvas.contains(id) { return respawn(session) }
         case (.failed(let error), _):
             fail(session, .link(error))
             return
@@ -948,6 +959,7 @@ final class SessionManager {
             session.status = .live
             setAgent(session, state.agent, revision: state.agentRevision, since: state.agentSince)
             pushSize(session)
+            readClaude(session)
         case .event(let event):
             guard session.cursor.accept(event.stamp) == .apply else { return }
             apply(event.change, to: session)
@@ -991,8 +1003,15 @@ final class SessionManager {
             session.title = title
             sessionChanged(session.record.id)
         case .foreground(let name):
+            let shellReturned = session.foreground != nil && name == nil
             session.foreground = name
+            // The shell has the terminal back, so Claude Code is no longer running in the frame and a reboot resumes nothing.
+            if shellReturned, session.record.conversation != nil {
+                session.record.conversation = nil
+                scheduleSave()
+            }
             sessionChanged(session.record.id)
+            readClaude(session)
         case .workingDirectory, .bell, .notification, .progress:
             break
         }
@@ -1005,7 +1024,40 @@ final class SessionManager {
         attention.update(session.record.id, to: state, since: since)
         if case .exited(let exit) = state { session.status = .exited(exit) }
         sessionChanged(session.record.id)
-        if finished { onReplyFinished?(session.record.room) }
+        if finished {
+            onReplyFinished?(session.record.room)
+            readClaude(session)
+        }
+    }
+
+    /// A frame's Claude Code session is looked for when its helper answers, when its foreground program changes and after
+    /// each reply, never on a timer, and off the main thread, since a transcript can run to megabytes. The conversation
+    /// running is kept on the record for a reboot to resume (SPEC 6.5), unless the shell took the terminal back
+    /// meanwhile. A room that chose its frames' model reads no model. A read that finds no Claude session clears the pill,
+    /// as when `claude` exits in a shell frame.
+    private func readClaude(_ session: Session) {
+        let id = session.record.id
+        let worktree = session.record.worktree
+        let started: UUID? = if case .claude(let claude) = session.record.kind { claude } else { nil }
+        let readsModel = RoomCatalog.spec(session.record.room)?.model == nil
+        let config = RoomCatalog.configDirectory(of: session.record.room, home: environment.home) ?? environment.home + "/.claude"
+        let claudeSessions = claudeSessions
+        io.async { [weak self] in
+            let running = claudeSessions.conversation(configDirectory: config, frame: id)
+            let model = readsModel ? claudeSessions.model(configDirectory: config, running: running, worktree: worktree, session: started) : nil
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, let session = self.sessions[id] else { return }
+                    if let running, session.foreground != nil, session.record.conversation != running {
+                        session.record.conversation = running
+                        self.scheduleSave()
+                    }
+                    guard readsModel, session.model != model else { return }
+                    session.model = model
+                    self.sessionChanged(id)
+                }
+            }
+        }
     }
 
     private func resizeMirror(_ session: Session, restored: Bool = false) {
@@ -1038,25 +1090,39 @@ final class SessionManager {
 
     /// What the helper starts a frame from: its kind, worktree and size, its room's environment, and the variables
     /// its room holds past the login shell.
-    /// `claudeArguments` go only to a new Claude session; a resume or a shell drops them.
+    /// `claudeArguments` go only to a new Claude session; a resume or a shell drops them. A resume runs the conversation
+    /// last seen in the frame, in the folder it ran in, while that folder is there, so a shell frame that was running
+    /// Claude Code starts it again and becomes a shell when it exits, as a Claude frame does (SPEC 6.5).
     static func launchSpec(
         _ record: SessionRecord, size: TerminalSize, resume: Bool, environment: SessionEnvironment, room: RoomSpec,
-        claudeArguments: [String] = []
+        claudeArguments: [String] = [], folderExists: (String) -> Bool = SessionManager.folderExists
     ) -> LaunchSpec {
         var kind = LaunchSpec.Kind.shell
         var claude: UUID?
+        var folder = record.worktree
         if case .claude(let conversation) = record.kind {
             kind = .claude
             claude = conversation
         }
+        if resume, let running = record.conversation, folderExists(running.folder) {
+            kind = .claude
+            claude = running.session
+            folder = running.folder
+        }
+        let resume = resume && kind == .claude
         return LaunchSpec(
-            session: record.id, kind: kind, worktree: record.worktree, size: size, scrollbackBytes: environment.scrollbackBytes,
+            session: record.id, kind: kind, worktree: folder, size: size, scrollbackBytes: environment.scrollbackBytes,
             claudeSession: claude, resume: resume,
             environment: LaunchPlan.environment(
                 base: environment.processEnvironment, runtime: environment.runtime, locale: environment.locale,
                 loginShell: environment.loginShell, room: room.room, home: environment.home, record: record,
                 cliFolder: environment.cliFolder),
             held: room.held, claudeArguments: kind == .claude && !resume ? claudeArguments : [])
+    }
+
+    nonisolated static func folderExists(_ path: String) -> Bool {
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &folder) && folder.boolValue
     }
 
     /// The frame fails with `reason`, and its screen says it, since no program will.

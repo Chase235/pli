@@ -45,6 +45,8 @@ final class SidebarRowLayer: QuietLayer {
     var detailLayer: TextLayer { detail }
     var trailingLayer: TextLayer { trailing }
     var fillLayer: QuietLayer { fill }
+    var pillLayer: QuietLayer { pill }
+    var pillTextLayer: TextLayer { count }
 
     override init() {
         super.init()
@@ -174,9 +176,25 @@ final class SidebarRowLayer: QuietLayer {
         style(
             trailing, number, Fonts.data, tokens[summary.isActive ? .accentText : faint], drawing, alignment: .right)
         trailing.place(x: size.width - inset - numberWidth, centerY: sidebar.firstLine, width: numberWidth)
-        title.isHidden = drawing.renaming == .frame(summary.id)
+        let renaming = drawing.renaming == .frame(summary.id)
+        title.isHidden = renaming
         style(title, summary.worktree, Fonts.name, tokens[summary.isOnCanvas ? .text : faint], drawing)
-        title.place(x: textX, centerY: sidebar.firstLine, width: size.width - inset - numberWidth - sidebar.nameGap - textX)
+        let split = Self.lineOne(
+            room: size.width - inset - numberWidth - sidebar.nameGap - textX, name: SidebarText.width(summary.worktree, font: Fonts.name),
+            model: summary.model.map { SidebarText.width($0, font: Fonts.data) })
+        title.place(x: textX, centerY: sidebar.firstLine, width: split.name)
+        if let model = summary.model, split.pill > 0, !renaming {
+            let pillSize = CGSize(width: split.pill, height: Metrics.CountPill.size.height)
+            pill.isHidden = false
+            pill.frame = CGRect(
+                origin: CGPoint(x: textX + split.name + sidebar.pillGap, y: sidebar.firstLine - pillSize.height / 2), size: pillSize)
+            pill.backgroundColor = tokens[summary.isActive || hovered ? .hairline : .surfaceRaised]
+            count.isHidden = false
+            style(count, model, Fonts.data, tokens[.textDim], drawing, alignment: .center)
+            count.place(
+                x: pill.frame.minX + Metrics.CountPill.padding / 2, centerY: sidebar.firstLine,
+                width: pillSize.width - Metrics.CountPill.padding)
+        }
         detail.isHidden = false
         style(detail, Self.secondLine(summary), Fonts.data, tokens[summary.isActive ? .textDim : faint], drawing)
         detail.place(x: textX, centerY: sidebar.secondLine, width: size.width - inset - textX)
@@ -184,8 +202,22 @@ final class SidebarRowLayer: QuietLayer {
 }
 
 extension SidebarRowLayer {
-    /// A frame row's second line: its repository, its room's detail when there is one, and its state.
+    /// A frame row's second line: its repository and its state.
     static func secondLine(_ summary: SessionSummary) -> String {
-        ([summary.repository] + [summary.detail].compactMap(\.self) + [summary.mark.stateWord]).joined(separator: " \u{B7} ")
+        [summary.repository, summary.mark.stateWord].joined(separator: " \u{B7} ")
+    }
+
+    /// Line one's room between the mark and the number, split between the name and the model's pill. Both stay whole
+    /// when they fit. Otherwise the name keeps half the room, or all of itself if that is less, and the pill takes the
+    /// rest, cutting its model short; a pill narrower than a count's has no room and leaves.
+    static func lineOne(room: CGFloat, name: CGFloat, model: CGFloat?) -> (name: CGFloat, pill: CGFloat) {
+        let room = max(0, room)
+        guard let model else { return (min(name, room), 0) }
+        let gap = Metrics.Sidebar.pillGap
+        let whole = model + Metrics.CountPill.padding
+        if name + gap + whole <= room { return (name, whole) }
+        let pill = min(whole, room - gap - min(name, room / 2))
+        guard pill >= Metrics.CountPill.size.width else { return (min(name, room), 0) }
+        return (min(name, room - gap - pill), pill)
     }
 }

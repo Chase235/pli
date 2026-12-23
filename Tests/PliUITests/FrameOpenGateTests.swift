@@ -96,13 +96,13 @@ import Testing
         #expect(gate.requests.map(\.interactive) == [false, true])
     }
 
-    @Test func aDetailSitsBetweenRepositoryAndState() throws {
+    @Test func aDetailStaysOffTheSecondLine() throws {
         Self.install(gate: nil) { record in record.extras["chosen"]?["name"]?.string }
         defer { RoomCatalog.install(RoomCatalog.publicRooms) }
         let summary = SessionSummary(
             id: SessionID(), number: 1, repository: "atlas", worktree: "w", isOnCanvas: true, isActive: true, mark: .smallDimDot,
-            folder: nil, detail: "Model 2")
-        #expect(SidebarRowLayer.secondLine(summary) == "atlas \u{B7} Model 2 \u{B7} idle")
+            folder: nil, detail: "Model 2", model: "Model 2")
+        #expect(SidebarRowLayer.secondLine(summary) == "atlas \u{B7} idle", "the model rides line one's pill")
         let plain = SessionSummary(
             id: SessionID(), number: 1, repository: "atlas", worktree: "w", isOnCanvas: true, isActive: true, mark: .smallDimDot, folder: nil)
         #expect(SidebarRowLayer.secondLine(plain) == "atlas \u{B7} idle")

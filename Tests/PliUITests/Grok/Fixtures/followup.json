@@ -1,0 +1,9 @@
+{
+  "run": {
+    "id": "run-4a1f2c3d-5e6f-4a7b-8c9d-000000000006",
+    "agentId": "bc-4a1f2c3d-5e6f-4a7b-8c9d-000000000002",
+    "status": "CREATING",
+    "createdAt": "2026-12-21T18:05:00.402Z",
+    "updatedAt": "2026-12-21T18:05:00.402Z"
+  }
+}

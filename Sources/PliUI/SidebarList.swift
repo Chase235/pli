@@ -84,7 +84,7 @@ struct SidebarLayout {
     let width: CGFloat
     /// The room navigator's header, at the card's padding above the list.
     let headerFrame: CGRect
-    var switchFrame: CGRect { headerFrame }
+    var switchFrame: CGRect { SwitchNavigator.switchFrame(in: headerFrame) }
     /// Where the list's first row starts.
     let listTop: CGFloat
     /// The top of the scrolling part: the card's padding.

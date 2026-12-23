@@ -105,22 +105,24 @@ private func opened(_ fake: FakeHelper, as role: Role) -> Bool {
         #expect(try harness.store.load().state.parked == [ids[1]])
     }
 
-    @Test func aGrowDoesNotStartADormantFrame() throws {
+    @Test func aGrowStartsABumpedFrameWhoseHelperIsGoneAndLeavesAParkedOneAlone() throws {
         let harness = try Harness()
         let live = try fakes(2, in: harness)
-        let sleeper = SessionID()
+        let bumped = SessionID(), parked = SessionID()
         let ids = live.map(\.session)
-        try harness.store.save(AppState(canvas: ids, sessions: (ids + [sleeper]).map { record($0) }))
+        try harness.store.save(AppState(canvas: ids + [bumped], sessions: (ids + [bumped, parked]).map { record($0) }, parked: [parked]))
+        harness.manager.setCap(2)
         harness.manager.start()
         #expect(harness.manager.canvas.onCanvas == ids)
-        #expect(harness.manager.canvas.offCanvas == [sleeper])
-        harness.manager.setCap(1)
+        #expect(harness.manager.canvas.offCanvas == [bumped, parked])
+        #expect(harness.manager.status(for: bumped) == .dormant, "off canvas it waits")
         harness.manager.setCap(10)
-        #expect(harness.manager.canvas.offCanvas.contains(sleeper))
-        #expect(harness.manager.status(for: sleeper) == .dormant)
+        #expect(harness.manager.canvas.onCanvas == ids + [bumped], "it kept its place in the canvas the owner asked for")
+        #expect(harness.manager.status(for: bumped) != .dormant, "on canvas it starts")
+        #expect(harness.manager.status(for: parked) == .dormant, "a grow never starts a parked frame")
     }
 
-    @Test func aFrameWhoseHelperIsGoneWhileItIsOffCanvasStaysOffWhenTheCapRises() async throws {
+    @Test func aFrameWhoseHelperIsGoneWhileItIsOffCanvasWaitsAndStartsWhenTheCapRises() async throws {
         let harness = try Harness()
         let live = try fakes(2, in: harness)
         let ids = live.map(\.session)
@@ -129,10 +131,10 @@ private func opened(_ fake: FakeHelper, as role: Role) -> Bool {
         harness.manager.start()
         harness.manager.setCap(1)
         #expect(await eventually { harness.manager.status(for: ids[1]) == .dormant })
-        harness.manager.setCap(10)
-        #expect(harness.manager.canvas.onCanvas == [ids[0]])
         #expect(harness.manager.canvas.offCanvas == [ids[1]])
-        #expect(harness.manager.status(for: ids[1]) == .dormant, "a grow never starts a program")
+        harness.manager.setCap(10)
+        #expect(harness.manager.canvas.onCanvas == ids)
+        #expect(harness.manager.status(for: ids[1]) != .dormant)
     }
 
     @Test func closingAFrameAtTheCapBringsABumpedOneIn() async throws {

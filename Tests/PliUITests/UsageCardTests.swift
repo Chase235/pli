@@ -186,10 +186,7 @@ import Testing
         var panel: UsagePanelView { presenter.overlay!.panel }
 
         func key(_ code: UInt16) {
-            let event = NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
-            panel.keyDown(with: event)
+            panel.keyDown(with: TestKeys.down(code, window: window))
         }
 
         func click(_ control: UsageCardControl) {

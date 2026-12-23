@@ -78,10 +78,7 @@ import Testing
 
     func escape() {
         guard let panel = quitOverlay?.panel else { return }
-        let event = NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: stage.windowNumber, context: nil,
-            characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 53)!
-        panel.keyDown(with: event)
+        panel.keyDown(with: TestKeys.down(53, window: stage))
     }
 
     func end() {

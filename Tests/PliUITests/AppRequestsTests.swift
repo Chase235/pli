@@ -21,6 +21,17 @@ import Testing
         func pin(_ places: [SessionPlace]) -> [SessionPlace] { let new = places.filter { p in !pinned.contains(p) }; pinned += new; return new }
         func unpin(_ worktrees: [String]) -> [String] { worktrees }
         func rename(_ room: Room, to name: String) -> String { renamed.append((room, name)); return name }
+        var bots: [GrokBotFile.Entry]? = []
+        func grokBots() -> [GrokBot] { GrokBotFile.bots(from: bots ?? []) }
+        var refusal: GrokBotFile.Refusal?
+        func keepGrokBot(_ entry: GrokBotFile.Entry) -> Result<[GrokBot], GrokBotFile.Refusal> {
+            if let refusal { return .failure(refusal) }
+            guard var kept = bots else { return .failure(.unread) }
+            kept.removeAll { $0.name.lowercased() == entry.name.lowercased() }
+            kept.append(entry)
+            bots = kept
+            return .success(GrokBotFile.bots(from: kept))
+        }
     }
 
     @Test func opensInTheNumberedRoomAndSaysWhere() async throws {
@@ -58,6 +69,46 @@ import Testing
         #expect(first.line == "pinned atlas, harbor and ledger")
         let again = await requests.handle(AppRequest(verb: .favorite(folders: folders, remove: false)), now: Date().addingTimeInterval(1))
         #expect(again.line == "nothing changed")
+    }
+
+    @Test func aGrokBotIsKeptAndListedWithTheMarkItDraws() async {
+        let handler = Handler()
+        let requests = AppRequests(handler: handler, requestName: Self.requestName, answerName: Self.answerName)
+        let now = Date()
+        let none = await requests.handle(AppRequest(verb: .grokBots), now: now)
+        #expect(none.ok && none.line == "no bots")
+        let fern = await requests.handle(AppRequest(verb: .grokBot(name: "Fern", role: "Plants", mark: nil)), now: now)
+        #expect(fern.ok && fern.line == "kept Fern \u{B7} Plants \u{B7} wedge")
+        let ludo = await requests.handle(
+            AppRequest(verb: .grokBot(name: "Ludo", role: "Games", mark: "tab")), now: now.addingTimeInterval(1))
+        #expect(ludo.line == "kept Ludo \u{B7} Games \u{B7} tab")
+        let list = await requests.handle(AppRequest(verb: .grokBots), now: now.addingTimeInterval(1))
+        #expect(list.line == "Fern \u{B7} Plants \u{B7} wedge\nLudo \u{B7} Games \u{B7} tab")
+    }
+
+    @Test func aGrokBotTheRoomCannotTakeIsRefused() async {
+        let handler = Handler()
+        let requests = AppRequests(handler: handler, requestName: Self.requestName, answerName: Self.answerName)
+        let now = Date()
+        let underscore = await requests.handle(AppRequest(verb: .grokBot(name: "Fe_rn", role: "Plants", mark: nil)), now: now)
+        #expect(!underscore.ok && underscore.line == "a bot's name cannot hold an underscore")
+        let long = await requests.handle(AppRequest(verb: .grokBot(name: "Fern", role: String(repeating: "r", count: 41), mark: nil)), now: now)
+        #expect(!long.ok && long.line == "a bot's role is at most 40 characters")
+        let star = await requests.handle(AppRequest(verb: .grokBot(name: "Fern", role: "Plants", mark: "star")), now: now)
+        #expect(!star.ok && star.line == "there is no mark star; the marks are wedge, orbit, explore, squares, mast, corner and tab")
+        #expect(handler.bots == [], "nothing refused is written")
+        let first = await requests.handle(AppRequest(verb: .grokBot(name: "Fern", role: "Plants", mark: nil)), now: now)
+        let soon = await requests.handle(AppRequest(verb: .grokBot(name: "Dory", role: "Recipes", mark: nil)), now: now.addingTimeInterval(0.1))
+        #expect(first.ok && !soon.ok && soon.line == "try again in a second")
+        handler.bots = nil
+        let broken = await requests.handle(AppRequest(verb: .grokBot(name: "Dory", role: "Recipes", mark: nil)), now: now.addingTimeInterval(1))
+        #expect(!broken.ok && broken.line == "grok-bots.json does not read as a list of bots, so pli left it as it was")
+        handler.refusal = .full
+        let full = await requests.handle(AppRequest(verb: .grokBot(name: "Dory", role: "Recipes", mark: nil)), now: now.addingTimeInterval(2))
+        #expect(!full.ok && full.line == "pli keeps 32 bots at most; keep one again by its name to replace it")
+        handler.refusal = .unwritten
+        let stuck = await requests.handle(AppRequest(verb: .grokBot(name: "Dory", role: "Recipes", mark: nil)), now: now.addingTimeInterval(3))
+        #expect(!stuck.ok && stuck.line == "pli could not write grok-bots.json")
     }
 
     @Test func aBurstOfRenamesIsHeld() async {

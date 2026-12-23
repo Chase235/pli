@@ -36,6 +36,17 @@ public final class SidebarView: NSView {
         }
     }
     private var performObservation: Observation?
+    /// What the drawer behind the plate shows, once a build installs one.
+    private(set) var drawer: SidebarDrawerContent?
+    let drawerPull = SidebarDrawerPull()
+    /// The drawer's one mark at rest: a short bar on the plate's top edge. Nil without a drawer.
+    private(set) var drawerLip: CALayer?
+    /// Holds the panel and cuts it off a little below the plate's top, so its foot never shows past the card.
+    let drawerClip = QuietLayer()
+    let drawerPanel = QuietLayer()
+    let drawerView = SidebarDrawerView()
+    var reducesMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private var drawerRoom: SidebarChoice?
     /// The room names the room keys were last titled with.
     private var roomTitles: [String] = []
 
@@ -45,6 +56,7 @@ public final class SidebarView: NSView {
             guard palette != oldValue else { return }
             cardView.card.appearance = palette
             plate.palette = palette
+            layoutDrawer()
             wordmarkButton.palette = palette
             controller?.palette = palette
             renderGauges()
@@ -69,6 +81,25 @@ public final class SidebarView: NSView {
         list.onTab = { [weak self] in self?.focusWordmark() }
         cardView.card.content.addSublayer(listLayer)
         cardView.card.content.addSublayer(gauges)
+        cardView.card.content.addSublayer(drawerClip)
+        drawerClip.masksToBounds = true
+        drawerClip.addSublayer(drawerPanel)
+        drawerPanel.anchorPoint = CGPoint(x: 0.5, y: 0)
+        drawerPanel.isHidden = true
+        drawerView.isHidden = true
+        drawerView.pull = drawerPull
+        addSubview(drawerView)
+        drawerPull.moved = { [weak self] rise, spring in
+            guard let self else { return }
+            self.placeDrawer(rise: rise, spring: self.reducesMotion() ? nil : spring)
+        }
+        drawerPull.willOpen = { [weak self] in self?.drawer?.willOpen() }
+        list.drawerPull = drawerPull
+        list.drawerCovers = { [weak self] point in
+            guard let self, !drawerView.isHidden else { return false }
+            return drawerView.frame.contains(convert(point, from: nil))
+        }
+        drawerView.onEnter = { [weak self] in self?.controller?.clearHover() }
         gauges.isHidden = true
         usageButton.isHidden = true
         cardView.card.steadyContent.addSublayer(plate)
@@ -166,6 +197,7 @@ public final class SidebarView: NSView {
                 } else if Self.endsRename.contains(id) {
                     controller?.cancelRename()
                     self?.navigator.dismiss()
+                    self?.drawerPull.close()
                 }
             }
         }
@@ -187,6 +219,7 @@ public final class SidebarView: NSView {
         wordmarkButton.shape = plate.foot.path
         renderGauges()
         controller?.resize(width: bounds.width, clip: listClip)
+        layoutDrawer()
     }
 
     private var backingScale: CGFloat { scaleOverride ?? window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2 }
@@ -203,6 +236,10 @@ public final class SidebarView: NSView {
             layout: controller.layout, list: controller.listRows, drawing: controller.drawing,
             clip: controller.clip, scroll: controller.scroll, navigator: navigator)
         list.sync(controller)
+        if controller.choice != drawerRoom {
+            drawerRoom = controller.choice
+            drawerPull.close()
+        }
         let titles = RoomCatalog.rooms.map { controller.host.roomName($0.room) }
         if let commands, titles != roomTitles {
             roomTitles = titles
@@ -230,6 +267,7 @@ public final class SidebarView: NSView {
 
     /// The sidebar is leaving the window (Cmd-S): nothing stays hovered or lifted, and the list gives up the keys.
     func dismiss() {
+        drawerPull.close()
         controller?.cancelRename()
         controller?.clearHover()
         list.allowsFocus = false
@@ -243,6 +281,107 @@ public final class SidebarView: NSView {
         } else {
             window?.makeFirstResponder(window?.contentView)
         }
+    }
+
+    // MARK: Drawer
+
+    /// Puts a drawer behind the plate, which the fingers raise by scrolling on past the list's end.
+    func install(drawer content: SidebarDrawerContent) {
+        drawer = content
+        drawerView.content = content
+        drawerPanel.addSublayer(content.layer)
+        content.changed = { [weak self] in self?.layoutDrawer() }
+        let lip = QuietLayer()
+        cardView.card.content.insertSublayer(lip, below: drawerClip)
+        drawerLip = lip
+        layoutDrawer()
+    }
+
+    private static let drawerInset: CGFloat = 8
+    /// How far the panel runs on behind the plate, so its foot never shows as it rises.
+    private static let drawerFoot: CGFloat = 10
+    private static let lipSize = CGSize(width: 28, height: 2)
+    /// Where the drawer was last placed, so a layout that moves nothing leaves a spring in flight alone.
+    private var drawerPlacedIn: CGRect?
+    /// Counts the drawer's moves, so a move that ends after a later one began leaves the panel to the later one.
+    private(set) var drawerMoves = 0
+
+    private func layoutDrawer() {
+        guard let drawer else { return }
+        let tokens = palette.tokens
+        let width = bounds.width - 2 * Self.drawerInset
+        let plateTop = plateRect.minY
+        drawerPull.height = min(drawer.openHeight(width: width), max(0, plateTop - bounds.minY - Self.drawerInset))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        drawer.layer.frame = CGRect(x: 0, y: 0, width: width, height: drawerPull.height)
+        CATransaction.commit()
+        drawer.layout(width: width, palette: palette, scale: backingScale)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        drawerLip?.frame = CGRect(
+            x: (bounds.width - Self.lipSize.width) / 2, y: plateTop - Self.lipSize.height, width: Self.lipSize.width,
+            height: Self.lipSize.height)
+        drawerLip?.backgroundColor = tokens[.surfaceRaised]
+        drawerLip?.cornerRadius = Self.lipSize.height / 2
+        drawerLip?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        drawerClip.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, plateTop + Self.drawerFoot))
+        drawerPanel.backgroundColor = tokens[.surfaceLifted]
+        drawerPanel.borderColor = tokens[.hairline]
+        drawerPanel.borderWidth = Metrics.hairline
+        drawerPanel.cornerRadius = 10
+        drawerPanel.cornerCurve = .continuous
+        drawerPanel.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        drawerPanel.shadowColor = NSColor.black.cgColor
+        drawerPanel.shadowOpacity = 0.38
+        drawerPanel.shadowRadius = 7
+        drawerPanel.shadowOffset = CGSize(width: 0, height: -4)
+        CATransaction.commit()
+        let placedIn = CGRect(x: Self.drawerInset, y: plateTop, width: width, height: 0)
+        if placedIn != drawerPlacedIn { placeDrawer(rise: drawerPull.rise, spring: nil) }
+    }
+
+    /// The panel's top rises `rise` above the plate's top, and its foot stays behind the plate.
+    private func placeDrawer(rise: CGFloat, spring: Spring?) {
+        let width = bounds.width - 2 * Self.drawerInset
+        let top = plateRect.minY - rise
+        drawerPlacedIn = CGRect(x: Self.drawerInset, y: plateRect.minY, width: width, height: 0)
+        drawerMoves += 1
+        let ticket = drawerMoves
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        drawerPanel.bounds.size.width = width
+        drawerPanel.position.x = Self.drawerInset + width / 2
+        if rise > 0 { drawerPanel.isHidden = false }
+        CATransaction.setCompletionBlock { [weak self] in self?.drawerMoveEnded(ticket) }
+        drawerPanel.move("position.y", to: top, spring: spring)
+        drawerPanel.move("bounds.size.height", to: rise + Self.drawerFoot, spring: spring)
+        CATransaction.commit()
+        if rise == 0, spring == nil { drawerPanel.isHidden = true }
+        drawerView.contentOrigin = CGPoint(x: Self.drawerInset, y: top)
+        drawerView.frame = CGRect(x: Self.drawerInset, y: top, width: width, height: rise)
+        drawerView.isHidden = rise == 0
+        if rise == 0 { drawer?.hover(at: nil) } else { controller?.clearHover() }
+    }
+
+    /// VoiceOver reads the open drawer after the frames and before the plate, and skips the dials it covers.
+    public override func accessibilityChildren() -> [Any]? {
+        var children = super.accessibilityChildren() ?? []
+        guard drawerPull.isOpen else { return children }
+        let drawn = (drawerView.accessibilityChildren() ?? []).map { $0 as AnyObject }
+        let covered = drawerView.frame.contains(NSPoint(x: usageButton.frame.midX, y: usageButton.frame.midY))
+        children.removeAll { child in
+            let child = child as AnyObject
+            return drawn.contains { $0 === child } || (covered && child === usageButton)
+        }
+        let plate = children.firstIndex { ($0 as AnyObject) === wordmarkButton } ?? children.endIndex
+        children.insert(contentsOf: drawn as [Any], at: plate)
+        return children
+    }
+
+    func drawerMoveEnded(_ ticket: Int) {
+        guard ticket == drawerMoves, drawerPull.rise == 0 else { return }
+        drawerPanel.isHidden = true
     }
 
     // MARK: Move to Folder

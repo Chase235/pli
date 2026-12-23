@@ -24,10 +24,11 @@ final class HairlineButtonLayer: QuietLayer {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    /// Shows the button at `rect`, or hides it.
+    /// Shows the button at `rect`, or hides it. A disabled button dims its label.
     @MainActor
     func update(
-        _ text: String, in rect: CGRect, shown: Bool = true, emphasis: Emphasis = .quiet, tokens: AppearanceTokens, scale: CGFloat
+        _ text: String, in rect: CGRect, shown: Bool = true, emphasis: Emphasis = .quiet, enabled: Bool = true, font: NSFont = Fonts.name,
+        tokens: AppearanceTokens, scale: CGFloat
     ) {
         isHidden = !shown
         guard shown else { return }
@@ -36,7 +37,8 @@ final class HairlineButtonLayer: QuietLayer {
         let appearance = tokens.appearance
         backgroundColor = primary ? tokens[appearance.primaryFill] : nil
         borderColor = primary ? tokens[appearance.primaryFill] : tokens[.hairline]
-        title.set(text, font: Fonts.name, color: tokens[primary ? appearance.primaryLabel : .text], alignment: .center, scale: scale)
+        let ink: ColorToken = !enabled ? .textDim : primary ? appearance.primaryLabel : .text
+        title.set(text, font: font, color: tokens[ink], alignment: .center, scale: scale)
         title.place(x: 0, centerY: rect.height / 2, width: rect.width)
     }
 }

@@ -96,6 +96,17 @@ final class FakeHelper: @unchecked Sendable {
         }
     }
 
+    /// Sends a foreground change to every attached client, as the helper's probe would: a program's name, or nil when
+    /// the shell takes the terminal back.
+    func push(foreground name: String?) {
+        queue.sync {
+            sequence += 1
+            foreground = name
+            let event = Event(stamp: EventStamp(epoch: epoch, sequence: sequence), change: .foreground(name))
+            broadcast(.event(event), outputOnly: false)
+        }
+    }
+
     /// Writes program output to every client that asked for it.
     func emit(_ text: String) {
         queue.sync { emitLocked(Array(text.utf8)) }

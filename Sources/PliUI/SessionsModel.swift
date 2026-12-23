@@ -20,14 +20,17 @@ public struct SessionSummary: Hashable, Sendable, Identifiable {
     /// The frame's place among all of them by when it was made, which never changes while it lives. The sidebar orders
     /// its rows by it, so activating a frame never moves its row (SPEC 11). It reads as the number when none is given.
     public let creationOrder: Int
-    /// What the frame's room adds after its repository, such as the model it runs.
     public let detail: String?
+    /// The model the frame runs, for its sidebar row's pill: the one its room chose, or the one its Claude session last
+    /// answered with (SPEC 11.1).
+    public let model: String?
 
     public init(
         id: SessionID, number: Int, repository: String, worktree: String, isOnCanvas: Bool, isActive: Bool, mark: Mark,
-        folder: FolderID?, creationOrder: Int? = nil, detail: String? = nil
+        folder: FolderID?, creationOrder: Int? = nil, detail: String? = nil, model: String? = nil
     ) {
         self.detail = detail
+        self.model = model
         self.id = id
         self.number = number
         self.repository = repository

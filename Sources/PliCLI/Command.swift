@@ -1,3 +1,5 @@
+import PliProtocol
+
 /// One invocation of `pli`.
 enum CLICommand: Equatable {
     case help
@@ -10,6 +12,9 @@ enum CLICommand: Equatable {
     case favorite(folders: [String], remove: Bool)
     case room(number: Int, name: String)
     case key(room: Int)
+    case grokKey
+    case grokBot(name: String, role: String, mark: String?)
+    case grokBots
 
     struct UsageError: Error, Equatable {
         let message: String
@@ -24,6 +29,9 @@ enum CLICommand: Equatable {
                pli favorite [--remove] <folder>...
                pli room <number> --name <name>
                pli key <room number>
+               pli grok key
+               pli grok bot <name> <role> [--mark <mark>]
+               pli grok bots
                pli version
 
         list      shows each live session: its short id, kind, state and worktree
@@ -32,6 +40,8 @@ enum CLICommand: Equatable {
         favorite  adds the folders to the favorites Cmd-T lists; --remove takes them off
         room      renames the room numbered on the switch
         key       keeps a provider's key for the room in the Keychain, with your typing hidden
+        grok      key keeps a Grok Build key in the Keychain, pasted at its prompt or piped in; bot names a Grok Bot and
+                  its role, with a mark if you choose one; bots lists the bots the Grok room shows
         """
 
     static func parse(_ arguments: [String]) -> Result<CLICommand, UsageError> {
@@ -70,6 +80,8 @@ enum CLICommand: Equatable {
                 return .failure(UsageError(message: "key takes one room number"))
             }
             return .success(.key(room: room))
+        case "grok":
+            return parseGrok(rest)
         default:
             return .failure(UsageError(message: "unknown command \(verb)"))
         }
@@ -96,6 +108,37 @@ enum CLICommand: Equatable {
         }
         guard folders.count == 1, !folders[0].isEmpty else { return .failure(UsageError(message: "open takes one folder")) }
         return .success(.open(folder: folders[0], claude: claude, room: room))
+    }
+
+    /// The key never comes as an argument, so `grok key` takes none.
+    private static func parseGrok(_ rest: [String]) -> Result<CLICommand, UsageError> {
+        switch rest.first {
+        case "key" where rest.count == 1:
+            return .success(.grokKey)
+        case "bots" where rest.count == 1:
+            return .success(.grokBots)
+        case "bot":
+            var mark: String?
+            var words: [String] = []
+            var rest = rest.dropFirst()
+            while let word = rest.popFirst() {
+                guard word == "--mark" else {
+                    words.append(word)
+                    continue
+                }
+                guard mark == nil, let next = rest.popFirst(), !next.isEmpty else {
+                    return .failure(UsageError(message: "--mark takes one mark"))
+                }
+                mark = next
+            }
+            guard words.count == 2 else { return .failure(UsageError(message: "grok bot takes a name and a role")) }
+            if let problem = GrokBotRules.nameProblem(words[0]) ?? GrokBotRules.roleProblem(words[1]) {
+                return .failure(UsageError(message: problem))
+            }
+            return .success(.grokBot(name: words[0], role: words[1], mark: mark))
+        default:
+            return .failure(UsageError(message: "grok takes key, bot or bots"))
+        }
     }
 
     private static func roomNumber(_ text: String) -> Int? {

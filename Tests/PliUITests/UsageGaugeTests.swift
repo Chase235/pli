@@ -116,18 +116,38 @@ import Testing
         #expect(counter.count == 2, "the replies inside the spacing ask once, after it")
     }
 
+    /// When each ask began, so a test can tell an ask inside a hold from one after it.
+    final class Asks: @unchecked Sendable {
+        private let lock = NSLock()
+        private var times: [ContinuousClock.Instant] = []
+        var count: Int { lock.withLock { times.count } }
+        var all: [ContinuousClock.Instant] { lock.withLock { times } }
+        func ask() { lock.withLock { times.append(.now) } }
+    }
+
+    /// The replies come from the refusal's own notice, in the main actor turn that set the hold, so they land inside
+    /// the backoff however long the capture tests hold the main actor. A reply made after the test's own sleep could
+    /// land after the backoff had already passed, and then asking at once was right. The time of each ask shows the
+    /// held one ran only once the backoff was over.
     @Test func aRefusalHoldsTheNextAskForTheBackoff() async {
-        let counter = Counter()
-        let monitor = UsageMonitor(
-            fetch: { counter.bump(); return .failed }, spacing: .zero, backoff: .milliseconds(800), longestBackoff: .seconds(2))
+        let asks = Asks()
+        let backoff = Duration.milliseconds(800)
+        let monitor = UsageMonitor(fetch: { asks.ask(); return .failed }, spacing: .zero, backoff: backoff, longestBackoff: .seconds(2))
+        var refused: ContinuousClock.Instant?
+        let observation = monitor.observe { [weak monitor] _ in
+            guard refused == nil else { return }
+            refused = .now
+            monitor?.refresh()
+            monitor?.refresh()
+        }
+        defer { observation.cancel() }
         monitor.refresh()
-        await waitFor { counter.count == 1 && monitor.state == .none }
-        monitor.refresh()
-        monitor.refresh()
-        try? await Task.sleep(for: .milliseconds(60))
-        #expect(counter.count == 1, "a reply inside the backoff does not ask")
-        await waitFor { counter.count == 2 }
-        #expect(counter.count == 2, "the asks held by the backoff run once, after it")
+        await waitFor { asks.count == 2 }
+        let times = asks.all
+        #expect(times.count == 2, "the replies held by the backoff ask once, after it")
+        guard let refused, times.count == 2 else { return }
+        // The hold is set a few instructions before the notice, in the same turn, hence the small allowance.
+        #expect(times[1] - refused >= backoff - .milliseconds(20), "a reply inside the backoff does not ask")
     }
 
     @Test func theBackoffDoublesToItsCeilingAndAReadingClearsIt() {

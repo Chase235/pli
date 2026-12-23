@@ -72,6 +72,7 @@ final class Session {
     var revision: UInt64 = 0
     var acknowledged: UInt64?
     var foreground: String?
+    var model: String?
     var title = ""
     var helperSize: TerminalSize?
     var sentSize: TerminalSize?

@@ -67,6 +67,8 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
     private var gaugesRoom: Room?
     private var contentCommands: [(content: RoomContent, commands: [Command])] = []
     private var presenters: [RoomContent: any RoomContentPresenter] = [:]
+    /// The sidebar headers of rooms that hold no frames, which every navigator draws.
+    let roomHeaders = RoomHeaders()
     /// The content whose presenter holds the canvas now.
     private var presented: RoomContent?
     private var usageObservation: Observation?
@@ -195,6 +197,8 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
 
     /// How the sidebar shows rooms, when a build gives one other than the switch. Read once, when the window is built.
     var makeNavigator: ((SidebarView) -> RoomNavigator)?
+    /// What the sidebar's drawer shows, when a build gives one. Read once, when the window is built.
+    var makeDrawer: (() -> SidebarDrawerContent?)?
 
     /// A smoke run shows no window and no Dock icon.
     public var isSmokeRun: Bool { smoke != nil && smoke?.plan.launch == false }
@@ -623,7 +627,8 @@ public final class AppController: NSObject, NSApplicationDelegate, NSWindowDeleg
             applyOption: { [weak canvas] in canvas?.optionAsAlt = $0.alt })
         settings = SettingsPresenter(
             host: host, commands: commands, appearance: appearance, model: model, restoreFocus: { [weak canvas] in canvas?.focusActiveLeaf() })
-        if let makeNavigator { canvas.sidebar.navigator = makeNavigator(canvas.sidebar) }
+        canvas.sidebar.navigator = makeNavigator?(canvas.sidebar) ?? SwitchNavigator(headers: roomHeaders)
+        if let drawer = makeDrawer?() { canvas.sidebar.install(drawer: drawer) }
     }
 
     /// The usage card (SPEC 11.14) reads the room on screen: its monitor, and Claude Code's stats in its login's folder.
@@ -836,5 +841,15 @@ extension AppController: AppRequestHandler {
         manager.renameRoom(room, to: kept)
         canvas?.sidebar.controller?.reload()
         return manager.roomName(room)
+    }
+
+    func grokBots() -> [GrokBot] { GrokRoute.bots(manager.environment.stateDirectory) }
+
+    /// The file changes whether or not the room is there, so bots named before the key is kept show at the next launch.
+    func keepGrokBot(_ entry: GrokBotFile.Entry) -> Result<[GrokBot], GrokBotFile.Refusal> {
+        GrokBotFile.keep(entry, in: manager.environment.stateDirectory).map { entries in
+            GrokRoute.botsChanged()
+            return GrokBotFile.bots(from: entries)
+        }
     }
 }

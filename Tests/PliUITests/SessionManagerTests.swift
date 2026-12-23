@@ -40,7 +40,7 @@ final class Harness {
 
     init(
         test: TestRuntime? = nil, helper: URL? = nil, home: String = "/tmp", extraEnvironment: [String: String] = [:],
-        loginShell: String? = nil
+        loginShell: String? = nil, claudeSessions: ClaudeSessions = ClaudeSessions()
     ) throws {
         let test = try test ?? TestRuntime()
         self.test = test
@@ -49,7 +49,7 @@ final class Harness {
             helperSource: helper, build: "pli test",
             processEnvironment: ["PATH": "/usr/bin:/bin", "HOME": home].merging(extraEnvironment) { $1 },
             home: home, locale: "en_US", loginShell: loginShell, saveDelay: .milliseconds(20))
-        manager = SessionManager(environment: environment)
+        manager = SessionManager(environment: environment, claudeSessions: claudeSessions)
         manager.observer = observer
     }
 
@@ -128,27 +128,17 @@ private func heardClose(_ fake: FakeHelper) -> Bool {
         #expect(harness.observer.mirrorChanges.contains(fake.session))
     }
 
-    @Test func sessionsWithoutAHelperComeBackDormantAndOffCanvas() throws {
+    @Test func sessionsWithoutAHelperComeBackWhereTheyWereAndOnlyTheParkedOnesWait() throws {
         let harness = try Harness()
-        let a = SessionID(), b = SessionID()
-        try harness.store.save(AppState(canvas: [a], sessions: [record(a), record(b, kind: .claude(session: UUID()))]))
+        let a = SessionID(), b = SessionID(), c = SessionID()
+        try harness.store.save(AppState(
+            canvas: [a, b], sessions: [record(a), record(b, kind: .claude(session: UUID())), record(c)], parked: [c]))
         harness.manager.start()
-        #expect(harness.manager.canvas.onCanvas.isEmpty)
-        #expect(harness.manager.canvas.offCanvas == [a, b])
-        #expect(harness.manager.status(for: a) == .dormant)
-        #expect(harness.manager.status(for: b) == .dormant)
-        #expect(harness.manager.terminal(for: a) == nil)
-    }
-
-    @Test func aStaleInfoFileWithNobodyListeningBecomesDormant() async throws {
-        let harness = try Harness()
-        let fake = try FakeHelper(runtime: harness.test.runtime, worktree: "/tmp")
-        try harness.store.save(AppState(canvas: [fake.session], sessions: [record(fake.session)]))
-        unlink(fake.socketPath)
-        harness.manager.start()
-        #expect(await eventually { harness.manager.status(for: fake.session) == .dormant })
-        #expect(harness.manager.canvas.onCanvas.isEmpty)
-        #expect(harness.manager.canvas.offCanvas == [fake.session])
+        #expect(harness.manager.canvas.onCanvas == [a, b], "after a reboot the saved canvas comes back in its order")
+        #expect(harness.manager.canvas.parkedFrames == [c])
+        #expect(harness.manager.status(for: a) != .dormant, "a frame on screen starts at once")
+        #expect(harness.manager.status(for: b) != .dormant)
+        #expect(harness.manager.status(for: c) == .dormant, "a parked frame starts when it comes on canvas")
     }
 
     @Test func aLiveHelperMissingFromTheStateIsAdopted() async throws {
@@ -461,7 +451,8 @@ private func heardClose(_ fake: FakeHelper) -> Bool {
         #expect(saved.room == .personal)
         let second = try Harness(test: test)
         second.manager.start()
-        #expect(second.manager.canvas.offCanvas == [a, b, c])
+        #expect(second.manager.canvas.leaves == [a, b, c])
+        #expect(second.manager.canvas.parkedFrames.isEmpty, "a frame with no helper keeps its place")
         #expect(second.manager.record(for: c)?.name == "c")
     }
 
@@ -577,11 +568,21 @@ private func heardClose(_ fake: FakeHelper) -> Bool {
         #expect(launched.sessionKind == harness.manager.record(for: id)?.kind)
     }
 
-    @Test func aDormantClaudeLeafResumesOnlyWhenOpened() async throws {
+    @Test func aStaleInfoFileWithNobodyListeningStartsTheFrameAgainInItsPlace() async throws {
+        let (harness, specOut, _) = try spawnHarness()
+        let fake = try FakeHelper(runtime: harness.test.runtime, worktree: "/tmp")
+        try harness.store.save(AppState(canvas: [fake.session], sessions: [record(fake.session)]))
+        unlink(fake.socketPath)
+        harness.manager.start()
+        #expect(await eventually { spec(at: specOut)?.session == fake.session })
+        #expect(harness.manager.canvas.onCanvas == [fake.session])
+    }
+
+    @Test func aParkedClaudeLeafResumesOnlyWhenOpened() async throws {
         let (harness, specOut, _) = try spawnHarness()
         let id = SessionID()
         let claude = UUID()
-        try harness.store.save(AppState(sessions: [record(id, kind: .claude(session: claude))]))
+        try harness.store.save(AppState(sessions: [record(id, kind: .claude(session: claude))], parked: [id]))
         harness.manager.start()
         try await Task.sleep(for: .milliseconds(100))
         #expect(spec(at: specOut) == nil)

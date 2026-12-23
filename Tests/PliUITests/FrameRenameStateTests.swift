@@ -78,6 +78,7 @@ private func record(_ id: SessionID, worktree: String = "/work/atlas/fix-ledger"
     @Test func aFrameThatIsNotThereIsLeftAlone() throws {
         let id = SessionID()
         let harness = try started([record(id)])
+        harness.observer.sessionChanges = []
         harness.manager.renameFrame(SessionID(), to: "pricing work")
         #expect(harness.manager.record(for: id)?.name == "fix-ledger")
         #expect(harness.observer.sessionChanges.isEmpty)

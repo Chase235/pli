@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "id": "bc-4a1f2c3d-5e6f-4a7b-8c9d-000000000001",
+      "name": "Fern_",
+      "status": "ACTIVE",
+      "env": { "type": "cloud" },
+      "url": "https://cursor.com/agents/bc-4a1f2c3d-5e6f-4a7b-8c9d-000000000001",
+      "createdAt": "2026-12-20T09:30:00.000Z",
+      "updatedAt": "2026-12-20T09:30:00.000Z"
+    }
+  ]
+}

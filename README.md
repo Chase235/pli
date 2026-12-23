@@ -33,6 +33,8 @@ Up to ten frames fit in the window. The smallest frames show no text, but their 
 
 Each session runs in its own background process, apart from the window. If pli quits, crashes or updates, the sessions do not stop. When you open pli again, every frame comes back where it was.
 
+Restarting your Mac ends those processes. When pli opens after a restart, each frame comes back where it was and starts again, and a frame that was running Claude Code picks up its conversation. A shell's screen and the programs running in it are gone.
+
 ## New frames
 
 Press Cmd-T for a new terminal frame, or Cmd-Shift-T for a new Claude Code frame. A list asks where to open it: in the active frame's folder, in one of your favorites, or in Other, which opens a folder picker. Type to filter the list, press a favorite's number to open it, or press Return.
@@ -69,9 +71,22 @@ Before a long run, look at the room's dials. A dial's number turns red when your
 
 Two dials near the bottom of the sidebar show how much of your weekly Claude usage you have used. The left dial counts all models. The right dial counts only Claude Fable, which has its own weekly limit. The dials show the account of the room on screen, and pli gets the numbers from Claude Code itself. Click either dial to see more, such as when each limit resets.
 
+## Grok
+
+If you run Grok Build's cloud agents, pli can show them in a third room. The room appears only once a Grok Build API key is in your Keychain. Without one, pli shows no trace of it.
+
+1. Make an API key in Grok Build's settings. In a pli frame, run `pli grok key` and paste the key at its prompt. Your typing is hidden. pli keeps the key in your login Keychain, never in a file or a log, and any program running as you can read it there without a prompt.
+2. If you use Grok Bot, name your bots in the order you keep them, each with a role: `pli grok bot 'Fern' 'Plants'`. `pli grok bots` lists them.
+3. Ask each bot to name the agents it starts with its own name and an underscore, as in `Fern_Plan the spring beds`.
+4. Quit and reopen pli. Grok is the third room, Cmd-Option-3.
+
+The sidebar lists your bots, each with its agents under it, then Cloud, for the agents no bot started. Choose an agent to read its latest reply, open it on the web or open its PR, or send a follow-up. With no agent chosen, the field starts a new cloud task. When an agent finishes or fails while you are in another room, the switch marks Grok. The dials show Grok Build's tokens and cost over the last seven days.
+
+Each bot carries a mark: wedge, orbit, explore, squares, mast, corner or tab. Pick one with `--mark`, or leave it, and the bots take them in that order.
+
 ## Setup
 
-The first time pli opens, a Claude Code frame named Setup opens in Personal and shows you around. It asks whether you use one Claude account or two, opens Work for the second, names your rooms, pins the repositories you pick as favorites, and opens a frame for each. Setup runs on Sonnet and counts toward your plan. To run it again, choose Set Up pli in the command palette.
+The first time pli opens, a Claude Code frame named Setup opens in Personal and shows you around. It asks whether you use one Claude account or two, opens Work for the second, names your rooms, offers the Grok room, pins the repositories you pick as favorites, and opens a frame for each. Setup runs on Sonnet and counts toward your plan. To run it again, choose Set Up pli in the command palette.
 
 Without Claude Code installed, the Setup frame shows a button to Anthropic's install page. Install it, then choose Set Up pli.
 
@@ -82,7 +97,9 @@ In pli's frames, `pli` changes the running app and prints what it did.
 - `pli open [--claude] [--room <number>] <folder>` opens a frame in the folder, or brings forward the one open there.
 - `pli favorite [--remove] <folder>...` pins up to nine folders as favorites, or takes them off.
 - `pli room <number> --name <name>` renames a room.
-- `pli key 1` keeps a provider's key for Work in your Keychain, with your typing hidden.
+- `pli key 1` keeps a provider's key for Work in your login Keychain, with your typing hidden. Any program running as you can read it there without a prompt.
+- `pli grok key` keeps a Grok Build key in your Keychain, with your typing hidden.
+- `pli grok bot <name> <role> [--mark <mark>]` names a Grok Bot for the Grok room, and `pli grok bots` lists them.
 
 ## Install
 
@@ -126,3 +143,4 @@ pli is open source under the MIT license. It includes code from these projects, 
 - libghostty-vt, the part of the Ghostty terminal that reads terminal output, and the libraries built into it
 - Sparkle, the updater many Mac apps use
 - fzy, a fuzzy finder, whose scoring ranks the matches in pli's command palette
+- Carbon, IBM's design system, whose Explore icon is the Grok room's explore mark
